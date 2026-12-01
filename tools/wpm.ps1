@@ -155,9 +155,13 @@ function _AddSocks
     $content      = Get-Content $confDest -Raw
     $socksPattern = '(?ms)(\[Socks5\][^\[]*?BindAddress\s*=\s*)[^\r\n]+'
     if ($content -match $socksPattern)
-    { $content = $content -replace $socksPattern, "`${1}0.0.0.0:$Port" }
+    {
+        $content = $content -replace $socksPattern, "`${1}127.0.0.1:$Port"
+        if ($content -notmatch '(?mis)\[Socks5\][^\[]*?^\s*TunnelDomains\s*=')
+        { $content = $content -replace '(?m)^(BindAddress\s*=\s*127\.0\.0\.1:\d+)$', "`${1}`nTunnelDomains = .*" }
+    }
     else
-    { $content = $content.TrimEnd() + "`n`n[Socks5]`nBindAddress = 0.0.0.0:$Port`n" }
+    { $content = $content.TrimEnd() + "`n`n[Socks5]`nBindAddress = 127.0.0.1:$Port`nTunnelDomains = .*`n" }
     $content | Set-Content $confDest -NoNewline
 
     $wireproxyExe = $wireproxyPath
