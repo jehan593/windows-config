@@ -39,9 +39,11 @@
       "values": [
         { "name": "DisableTelemetry", "type": "DWord", "value": 1 },
         { "name": "DisableFeedbackCommands", "type": "DWord", "value": 1 },
-        { "name": "ExtensionUpdate", "type": "DWord", "value": 0 },
         { "name": "ManualAppUpdateOnly", "type": "DWord", "value": 1 },
         { "name": "DisableFirefoxStudies", "type": "DWord", "value": 1 },
+        { "name": "DisableRemoteImprovements", "type": "DWord", "value": 1 },
+        { "name": "OverrideFirstRunPage", "type": "String", "value": "" },
+        { "name": "OverridePostUpdatePage", "type": "String", "value": "" },
         { "name": "NoDefaultBookmarks", "type": "DWord", "value": 1 },
         {
           "name": "ExtensionSettings",
@@ -56,6 +58,62 @@
       ]
     },
     {
+      "path": "SOFTWARE\\Policies\\Mozilla\\Firefox\\UserMessaging",
+      "values": [
+        { "name": "ExtensionRecommendations", "type": "DWord", "value": 0 },
+        { "name": "FeatureRecommendations", "type": "DWord", "value": 0 },
+        { "name": "FirefoxLabs", "type": "DWord", "value": 0 },
+        { "name": "Locked", "type": "DWord", "value": 1 },
+        { "name": "MoreFromMozilla", "type": "DWord", "value": 0 },
+        { "name": "SkipOnboarding", "type": "DWord", "value": 1 },
+        { "name": "UrlbarInterventions", "type": "DWord", "value": 0 },
+        { "name": "WhatsNew", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Policies\\Mozilla\\Firefox\\SearchEngines",
+      "values": [
+        { "name": "Default", "type": "String", "value": "Google" }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Policies\\Mozilla\\Firefox\\SearchEngines\\Remove",
+      "values": [
+        { "name": "1", "type": "String", "value": "Bing" },
+        { "name": "2", "type": "String", "value": "Perplexity" },
+        { "name": "3", "type": "String", "value": "Reddit" },
+        { "name": "4", "type": "String", "value": "Wikipedia (en)" },
+        { "name": "5", "type": "String", "value": "eBay" }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxHome",
+      "values": [
+        { "name": "Highlights", "type": "DWord", "value": 0 },
+        { "name": "Locked", "type": "DWord", "value": 1 },
+        { "name": "Pocket", "type": "DWord", "value": 0 },
+        { "name": "Snippets", "type": "DWord", "value": 0 },
+        { "name": "SponsoredPocket", "type": "DWord", "value": 0 },
+        { "name": "SponsoredStories", "type": "DWord", "value": 0 },
+        { "name": "SponsoredTopSites", "type": "DWord", "value": 0 },
+        { "name": "Stories", "type": "DWord", "value": 0 },
+        { "name": "Weather", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxHome\\Widgets",
+      "values": [
+        { "name": "Enabled", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxSuggest",
+      "values": [
+        { "name": "ImproveSuggest", "type": "DWord", "value": 0 },
+        { "name": "SponsoredSuggestions", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
       "path": "SOFTWARE\\Policies\\Google\\Chrome",
       "values": [
         { "name": "FeedbackSurveysEnabled", "type": "DWord", "value": 0 },
@@ -63,12 +121,6 @@
         { "name": "SafeBrowsingSurveysEnabled", "type": "DWord", "value": 0 },
         { "name": "ShoppingListEnabled", "type": "DWord", "value": 0 },
         { "name": "PromotionsEnabled", "type": "DWord", "value": 0 }
-      ]
-    },
-    {
-      "path": "SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxSuggest",
-      "values": [
-        { "name": "ImproveSuggest", "type": "DWord", "value": 0 }
       ]
     }
   ],
