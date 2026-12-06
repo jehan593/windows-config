@@ -45,6 +45,7 @@
         { "name": "OverrideFirstRunPage", "type": "String", "value": "" },
         { "name": "OverridePostUpdatePage", "type": "String", "value": "" },
         { "name": "NoDefaultBookmarks", "type": "DWord", "value": 1 },
+        { "name": "NetworkPrediction", "type":"DWord", "value": 0},
         {
           "name": "ExtensionSettings",
           "type": "Json",
