@@ -2120,7 +2120,7 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $nul
         Write-Host "-Alias only applies to portable and archive payloads." -ForegroundColor Red
         return
     }
-    if ($null -eq $AliasOpt -and $AskAlias -and $kind -ne 'installer') {
+    if ($AskAlias -and $kind -ne 'installer') {
         $resp = Read-Host "Alias? [Enter keeps the program's name]"
         try { $alias = _NormalizeAlias $resp }
         catch { Write-Host $_.Exception.Message -ForegroundColor Red; return }
@@ -2235,7 +2235,7 @@ function _Add {
 
     $proxyUrl = _ResolveProxy
     $config = _GetConfig
-    _AddOne $repo $Name $InstallType $proxyUrl $config $Alias $true
+    _AddOne $repo $Name $InstallType $proxyUrl $config $Alias (-not $script:PSBoundParameters.ContainsKey('Alias'))
 }
 
 function _Remove {
