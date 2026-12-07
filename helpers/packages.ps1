@@ -4,7 +4,7 @@
 function Get-WingetApps
 {
     return @(
-        "Starship.Starship", "junegunn.fzf", "Git.Git",
+        "junegunn.fzf", "Git.Git",
         "sharkdp.fd",
         "WireGuard.WireGuard", "ViRb3.wgcf", "gerardog.gsudo",
         "jurplel.qView", "mpv.net", "Neovim.Neovim", "OliverBetz.ExifTool",

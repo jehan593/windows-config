@@ -120,6 +120,7 @@ The same options are available when adding an app.
 | `-ReleaseLimit 200` | Search more history when a repo publishes many independent products. Default: 40; maximum: 1000. Larger requests are paginated and cached. |
 | `-Pattern '*windows*x64*.msi'` | Installer matching/recommendation; explicitly configured patterns survive updates. |
 | `-InstallType installer\|portable\|archive` | How the payload is installed. Changing it clears the recorded install state. |
+| `-Alias bat` | Command name for a portable/archive program: it is installed as `bat.exe` instead of the file's own name. Without it, a single `gitget add` asks for it (Enter keeps the program's name). `-Alias ""` clears it. Applies to portable/archive only; a `configure` change takes effect on `gitget update <app> -Reinstall`. The old file name is not removed automatically. |
 | `-BinDir 'C:\Apps\bat'` | Private directory for this app's portable/archive payload instead of the shared bin dir. Set it when the app is tracked (or re-add after `rm`). Apps in the shared bin dir refuse a `-BinDir` change because moving would take every other install with it. |
 | `-DisplayName 'Example App'` | Exact Windows uninstall display name. |
 | `-DisplayNamePattern 'Example App version *'` | Match a display name containing a changing version. Multiple matches produce an error. |

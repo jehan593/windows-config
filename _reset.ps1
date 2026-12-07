@@ -370,16 +370,22 @@ Write-Host "`n>Managed CLI Tools (gitget)" -ForegroundColor Blue
 
 # gitget cleans up after itself: it knows which payload dirs it put on the
 # PATH and which files it owns. Reset only asks it to remove everything.
-$gitgetTool = "$ConfigPath\tools\gitget.ps1"
-if (Test-Path $gitgetTool) {
-    & $gitgetTool rm -All
+$ans = Read-Host "Remove gitget-managed apps and their config? (y/N)"
+if ($ans.Trim().ToLower() -notin @("y", "yes")) {
+    Write-Host "gitget removal skipped by user" -ForegroundColor Yellow
 }
 else {
-    Write-Host "gitget tool not found - removing its data directory only" -ForegroundColor Yellow
-}
+    $gitgetTool = "$ConfigPath\tools\gitget.ps1"
+    if (Test-Path $gitgetTool) {
+        & $gitgetTool rm -All
+    }
+    else {
+        Write-Host "gitget tool not found - removing its data directory only" -ForegroundColor Yellow
+    }
 
-# Remove gitget tracking config now that payloads are gone.
-Remove-Item "$env:LOCALAPPDATA\windows-config-files\gitget" -Recurse -Force -ErrorAction SilentlyContinue
+    # Remove gitget tracking config now that payloads are gone.
+    Remove-Item "$env:LOCALAPPDATA\windows-config-files\gitget" -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 # ==============================================================================
 # 7. INIT CACHES CLEANUP

@@ -66,6 +66,8 @@ param(
 
     [string]$BinDir,            # persistent install dir for portable/archive payloads (for 'add')
 
+    [string]$Alias,             # command name for a portable/archive program, without .exe (for 'add'/'configure'; "" clears it)
+
     [switch]$Purge,             # for 'rm': also delete the files of an installer payload (portable/archive payloads are always deleted)
 
     [switch]$All,               # for 'update': update all without fzf picker; for 'rm': remove every tracked app
@@ -191,6 +193,16 @@ function _GetInstallType($App) {
     return 'installer'
 }
 
+function _NormalizeAlias($Raw) {
+    # Returns the alias without a trailing .exe, $null for none, or throws when
+    # it cannot be a file name in the bin dir.
+    $alias = if ($null -eq $Raw) { '' } else { "$Raw".Trim() }
+    if ($alias -eq '') { return $null }
+    if ($alias -match '(?i)\.exe$') { $alias = $alias.Substring(0, $alias.Length - 4) }
+    if ($alias -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw "Alias '$Raw' must be a plain command name (letters, digits, '.', '_' or '-')." }
+    return $alias
+}
+
 function _TestIsInstallableAsset($AssetName, $InstallType) {
     switch ($InstallType) {
         'portable' { return (_TestIsPortableAsset $AssetName) }
@@ -265,6 +277,19 @@ function _Configure {
     $previousType = _GetInstallType $entry.Value
     $previousBinDir = $entry.Value.bin_dir
     $changed = $false
+    if ($script:PSBoundParameters.ContainsKey('Alias')) {
+        try { $newAlias = _NormalizeAlias $Alias }
+        catch { Write-Host $_.Exception.Message -ForegroundColor Red; return }
+        if ($newAlias -and (_GetInstallType $entry.Value) -eq 'installer') {
+            Write-Host "-Alias only applies to portable and archive payloads." -ForegroundColor Red
+            return
+        }
+        $entry.Value | Add-Member -NotePropertyName alias -NotePropertyValue $newAlias -Force
+        $changed = $true
+        if ($entry.Value.installed) {
+            Write-Host "Alias saved - run 'gitget update $Target -Reinstall' to apply it." -ForegroundColor Yellow
+        }
+    }
     foreach ($key in $settings.Keys) {
         if (-not $script:PSBoundParameters.ContainsKey($key)) { continue }
         $value = $script:PSBoundParameters[$key]
@@ -1715,20 +1740,29 @@ function _FindPayloadExe($Dir, $AppName) {
     return ($exes | Sort-Object Length -Descending | Select-Object -First 1).FullName
 }
 
-function _InstallPortablePayload($Path, $BinDir, $AppName) {
+function _InstallPortablePayload($Path, $BinDir, $AppName, $Alias = $null) {
     # Places a portable payload in $BinDir and returns the installed program.
+    # An alias renames the program to <alias>.exe, so it is the command name.
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
     $ext = [System.IO.Path]::GetExtension($Path).ToLower()
     if ($ext -eq ".exe") {
         $dest = Join-Path $BinDir (Split-Path -Leaf $Path)
         [void](_ReplaceLockedCopy $Path $dest)
-        return $dest
+        return _ApplyAlias $dest $Alias
     }
     _ExpandPayloadArchive $Path $BinDir
     _FlattenPayloadDir $BinDir
     $exe = _FindPayloadExe $BinDir $AppName
     if (-not $exe) { throw "No program found in the unpacked archive" }
-    return $exe
+    return _ApplyAlias $exe $Alias
+}
+
+function _ApplyAlias($Exe, $Alias) {
+    if (-not $Alias) { return $Exe }
+    $dest = Join-Path (Split-Path -Parent $Exe) "$Alias.exe"
+    if ($dest -ieq $Exe) { return $Exe }
+    Move-Item -LiteralPath $Exe -Destination $dest -Force
+    return $dest
 }
 
 function _SetInstallState($App, $Version, $AssetName, $ExePath, $SupportFiles = @()) {
@@ -1784,7 +1818,7 @@ function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
         # the way. Whatever happens, the paused state is restored first.
         $paused = _PausePayloadForUpdate @($stageDir, $SharedBinDir)
         try {
-            try { $exe = _InstallPortablePayload $path $stageDir $AppName }
+            try { $exe = _InstallPortablePayload $path $stageDir $AppName $App.alias }
             catch {
                 Write-Host "$AppName install failed: $($_.Exception.Message)" -ForegroundColor Red
                 Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
@@ -2030,7 +2064,7 @@ function _AddTrackedApp($AppName, $App, $ProxyUrl, $Config) {
     $null = _InstallTrackedApp $AppName $App $ProxyUrl $Config
 }
 
-function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config) {
+function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $null, [bool]$AskAlias = $false) {
     # Tracks one repo and installs it unless the program is already on the
     # machine. Single 'add owner/repo' calls and every -AppSpecs entry come
     # through here; the config object is passed through so all entries of one
@@ -2077,6 +2111,19 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config) {
         }
         $kind = _SelectInstallKind $kinds
         if (-not $kind) { Write-Host "Cancelled." -ForegroundColor Yellow; return }
+    }
+
+    $alias = $null
+    try { $alias = _NormalizeAlias $AliasOpt }
+    catch { Write-Host $_.Exception.Message -ForegroundColor Red; return }
+    if ($alias -and $kind -eq 'installer') {
+        Write-Host "-Alias only applies to portable and archive payloads." -ForegroundColor Red
+        return
+    }
+    if ($null -eq $AliasOpt -and $AskAlias -and $kind -ne 'installer') {
+        $resp = Read-Host "Alias? [Enter keeps the program's name]"
+        try { $alias = _NormalizeAlias $resp }
+        catch { Write-Host $_.Exception.Message -ForegroundColor Red; return }
     }
 
     $installable = @($candidates | Where-Object {
@@ -2127,6 +2174,7 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config) {
         release_limit = $ReleaseLimit
         install_type   = $kind
         bin_dir        = $binDir
+        alias          = $alias
         installed      = $null
     }
     $Config.apps | Add-Member -NotePropertyName $appName -NotePropertyValue $entry -Force
@@ -2187,7 +2235,7 @@ function _Add {
 
     $proxyUrl = _ResolveProxy
     $config = _GetConfig
-    _AddOne $repo $Name $InstallType $proxyUrl $config
+    _AddOne $repo $Name $InstallType $proxyUrl $config $Alias $true
 }
 
 function _Remove {
@@ -2747,7 +2795,7 @@ switch ($Command) {
         Write-Host "Usage: gitget <command>" -ForegroundColor Yellow
         Write-Host ""
         Write-Host "Commands:"
-        Write-Host "  add         - Track a repo and install it (add owner/repo [-InstallType kind] [-NoInstall])"
+        Write-Host "  add         - Track a repo and install it (add owner/repo [-InstallType kind] [-Alias name] [-NoInstall])"
         Write-Host "  configure   - Show/set an app's rules (configure name [options])"
         Write-Host "  ls          - List tracked apps"
         Write-Host "  rm          - Remove tracked apps (rm name | -All) [-Purge]"

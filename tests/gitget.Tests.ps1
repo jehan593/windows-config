@@ -820,4 +820,22 @@ $promoted = _PromotePayloadExe (Join-Path $stage 'pkg\prog.exe') $ownedApp
 Assert (@($promoted.support) -contains 'prog.dll') 'An owned support file was not updated'
 [System.IO.Directory]::Delete($stage, $true)
 
+Assert ((_NormalizeAlias 'rg.EXE') -eq 'rg') 'An alias with .exe was not normalized'
+Assert ((_NormalizeAlias ' my-tool_2 ') -eq 'my-tool_2') 'A valid alias was changed'
+Assert ($null -eq (_NormalizeAlias '')) 'An empty alias was not treated as none'
+Assert ($null -eq (_NormalizeAlias $null)) 'A missing alias was not treated as none'
+AssertThrows { _NormalizeAlias 'my tool' } 'An alias with a space was accepted'
+AssertThrows { _NormalizeAlias '..\evil' } 'An alias with a path was accepted'
+
+$aliasRoot = Join-Path $env:TEMP ('gitget-alias-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $aliasRoot | Out-Null
+$aliasSrc = Join-Path $aliasRoot 'tool-1.2.exe'
+Set-Content -LiteralPath $aliasSrc -Value 'program'
+$aliased = _InstallPortablePayload $aliasSrc (Join-Path $aliasRoot 'bin-alias') 'tool' 'mytool'
+Assert ((Split-Path -Leaf $aliased) -eq 'mytool.exe') 'The alias did not rename the portable program'
+Assert (Test-Path -LiteralPath $aliased) 'The aliased program was not placed'
+$plain = _InstallPortablePayload $aliasSrc (Join-Path $aliasRoot 'bin-plain') 'tool'
+Assert ((Split-Path -Leaf $plain) -eq 'tool-1.2.exe') 'Without an alias the program name changed'
+[System.IO.Directory]::Delete($aliasRoot, $true)
+
 Write-Host "Passed $script:passed offline regression assertions." -ForegroundColor Green

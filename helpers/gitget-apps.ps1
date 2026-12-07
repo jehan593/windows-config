@@ -10,9 +10,10 @@ function Get-GitgetApps
 {
     return @(
         "wireproxy|windtf/wireproxy|archive"
+        "starship|starship/starship|installer"
         "zoxide|ajeetdsouza/zoxide|archive"
         "topgrade|topgrade-rs/topgrade|archive"
-        "servy|aelassas/servy"
+        "servy|aelassas/servy|installer"
         "7-Zip-zstd|mcmilk/7-Zip-zstd|installer"
     )
 }
