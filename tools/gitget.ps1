@@ -569,9 +569,7 @@ function _GetReleaseLines($InstallableReleases) {
 function _SelectReleaseLine($FamilyGroups) {
     Write-Host "Several release lines - pick one:"
     $lines = @($FamilyGroups | ForEach-Object {
-        $label = "{0}  ({1} release(s), e.g. {2})" -f $_.Name, $_.Count, $_.Group[0].rel.tag_name
-        if ($_.Group[0].rel.tag_name -eq $FamilyGroups[0].Group[0].rel.tag_name) { $label += "  [recommended]" }
-        $label
+        "{0}  ({1} release(s), e.g. {2})" -f $_.Name, $_.Count, $_.Group[0].rel.tag_name
     })
     $picked = @($lines | fzf --prompt="release line> " --no-sort)[0]
     if ($LASTEXITCODE -eq 0 -and $picked) {
@@ -1023,9 +1021,7 @@ function _SelectAssetFromList($Candidates, $RecommendedName, [string]$Prompt = '
     }
 
     $names = @($ordered | ForEach-Object {
-        $label = "{0}  ({1} MB)" -f $_.name, [math]::Round($_.size / 1MB, 1)
-        if ($RecommendedName -and $_.name -eq $RecommendedName) { $label += "  [recommended]" }
-        $label
+        "{0}  ({1} MB)" -f $_.name, [math]::Round($_.size / 1MB, 1)
     })
 
     if ($Prompt -eq 'installer') {
