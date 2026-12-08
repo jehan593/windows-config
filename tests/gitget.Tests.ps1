@@ -838,4 +838,16 @@ $plain = _InstallPortablePayload $aliasSrc (Join-Path $aliasRoot 'bin-plain') 't
 Assert ((Split-Path -Leaf $plain) -eq 'tool-1.2.exe') 'Without an alias the program name changed'
 [System.IO.Directory]::Delete($aliasRoot, $true)
 
+$shimRoot = Join-Path $env:TEMP ('gitget-shim-' + [guid]::NewGuid().ToString('N'))
+$shimStage = Join-Path $shimRoot 'apps\multi'
+New-Item -ItemType Directory -Force -Path $shimStage | Out-Null
+Set-Content -LiteralPath (Join-Path $shimStage 'multi.exe') -Value 'program'
+Assert (@(_GetPayloadSupportFiles (Join-Path $shimStage 'multi.exe')).Count -eq 0) 'A lone program reported support files'
+Set-Content -LiteralPath (Join-Path $shimStage 'engine.dll') -Value 'lib'
+Assert (@(_GetPayloadSupportFiles (Join-Path $shimStage 'multi.exe')) -contains 'engine.dll') 'A runtime DLL beside the program was not seen'
+$shimPath = _WriteShim (Join-Path $shimStage 'multi.exe') (Join-Path $shimRoot 'bin')
+Assert ((Split-Path -Leaf $shimPath) -eq 'multi.cmd') 'The shim was not named after the program'
+Assert ((Get-Content -LiteralPath $shimPath -Raw).Trim() -eq ('@"' + (Join-Path $shimStage 'multi.exe') + '" %*')) 'The shim does not forward to the program'
+[System.IO.Directory]::Delete($shimRoot, $true)
+
 Write-Host "Passed $script:passed offline regression assertions." -ForegroundColor Green

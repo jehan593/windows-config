@@ -70,7 +70,7 @@ cannot drift. Archives are unpacked into a per-app staging dir
 (`...gitget\apps\<app name>`), a single top-level folder is lifted, and the
 program placed into the shared bin dir is the one matching the app name, the
 only program in the archive, or the largest program in it. Only runtime files
-beside it go along - DLLs and data files such as ViVe's `FeatureDictionary.pfs`.
+beside it go along - DLLs and data files such as ViVe's `FeatureDictionary.pfs`. When the program has such files beside it, the whole unpacked folder stays in `...gitget\apps\<app name>` and the shared bin dir gets a `<name>.cmd` shortcut that runs the program there, so the bin dir holds no copies of the files. A lone program is still copied into the bin dir as before.
 Documentation, licenses and shell scripts that archives often ship are left
 behind, and a runtime file already in `bin` from another app with different
 contents is kept rather than silently overwritten. Support files are recorded

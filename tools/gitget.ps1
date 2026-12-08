@@ -1404,6 +1404,27 @@ function _RegisterBinDir($BinDir) {
     $env:Path = ((@($BinDir) + $keptSession) -join ';')
 }
 
+function _GetRuntimeExtensions {
+    return @('.dll', '.pfs', '.config', '.json', '.dat', '.db', '.sqlite', '.bundle', '.pak', '.lic', '.key', '.crt', '.pem', '.pfx')
+}
+
+function _GetPayloadSupportFiles($Exe) {
+    # Runtime files beside a staged program - the ones it loads from its folder.
+    $runtimeExt = _GetRuntimeExtensions
+    return @(Get-ChildItem -LiteralPath (Split-Path -Parent $Exe) -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -in $runtimeExt -and $_.Name -notlike '*.ggold' } |
+        ForEach-Object { $_.Name })
+}
+
+function _WriteShim($Exe, $BinDir) {
+    # A .cmd in the bin dir forwards command-line calls to a program that stays
+    # in its own folder. (A .lnk does not run from a terminal, so it cannot be used.)
+    New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+    $shim = Join-Path $BinDir (([System.IO.Path]::GetFileNameWithoutExtension($Exe)) + '.cmd')
+    [System.IO.File]::WriteAllText($shim, "@`"$Exe`" %*`r`n")
+    return $shim
+}
+
 function _PromotePayloadExe($Exe, $App) {
     # Copy the staged program and the runtime files it loads from beside it
     # into the shared bin dir. Documentation, licenses and shell scripts that
@@ -1425,7 +1446,7 @@ function _PromotePayloadExe($Exe, $App) {
     # otherwise a legitimate update would be blocked by its own old files.
     $legacy = $installed -and -not $installed.PSObject.Properties['support_files']
 
-    $runtimeExt = @('.dll', '.pfs', '.config', '.json', '.dat', '.db', '.sqlite', '.bundle', '.pak', '.lic', '.key', '.crt', '.pem', '.pfx')
+    $runtimeExt = _GetRuntimeExtensions
     $kept = [System.Collections.Generic.List[string]]::new()
     $files = @(Get-ChildItem -LiteralPath $stageDir -File -ErrorAction SilentlyContinue |
                Where-Object { $_.Extension -in $runtimeExt -and $_.Name -notlike '*.ggold' })
@@ -1761,9 +1782,9 @@ function _ApplyAlias($Exe, $Alias) {
     return $dest
 }
 
-function _SetInstallState($App, $Version, $AssetName, $ExePath, $SupportFiles = @()) {
-    # Record what we installed so later checks can verify it, and which support
-    # files in the shared bin dir belong to it.
+function _SetInstallState($App, $Version, $AssetName, $ExePath, $SupportFiles = @(), $ShimPath = $null) {
+    # Record what we installed so later checks can verify it, which support
+    # files in the shared bin dir belong to it, and the command shortcut if any.
     $state = [PSCustomObject]@{
         version       = $Version
         asset         = $AssetName
@@ -1771,6 +1792,7 @@ function _SetInstallState($App, $Version, $AssetName, $ExePath, $SupportFiles = 
         sha256        = _GetFileSha256 $ExePath
         at            = (Get-Date).ToUniversalTime().ToString("o")
         support_files = @($SupportFiles)
+        shim          = $ShimPath
     }
     if ($App.PSObject.Properties['installed']) { $App.installed = $state }
     else { $App | Add-Member -NotePropertyName installed -NotePropertyValue $state }
@@ -1821,19 +1843,33 @@ function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
                 return $false
             }
             Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+            $shim = $null
             if (-not $override) {
-                $promoted = _PromotePayloadExe $exe $App
-                $exe = $promoted.exe
-                $supportFiles = $promoted.support
+                if (@(_GetPayloadSupportFiles $exe).Count -gt 0) {
+                    # The program needs files beside it, so it stays unpacked in
+                    # its app dir and the bin dir gets a command shortcut to it.
+                    $previousSupport = if ($App.installed -and $App.installed.PSObject.Properties['support_files']) { @($App.installed.support_files) } else { @() }
+                    foreach ($name in $previousSupport) { Remove-Item -LiteralPath (Join-Path $SharedBinDir $name) -Force -ErrorAction SilentlyContinue }
+                    $shim = _WriteShim $exe $SharedBinDir
+                }
+                else {
+                    $promoted = _PromotePayloadExe $exe $App
+                    $exe = $promoted.exe
+                    $supportFiles = $promoted.support
+                }
             }
             if ($oldPath -and $oldPath -ne $exe -and [System.IO.File]::Exists($oldPath)) {
                 Remove-Item -LiteralPath $oldPath -Force -ErrorAction SilentlyContinue
             }
-            if (-not $override) {
+            $oldShim = if ($App.PSObject.Properties['installed'] -and $App.installed -and $App.installed.PSObject.Properties['shim']) { $App.installed.shim } else { $null }
+            if ($oldShim -and $oldShim -ne $shim -and [System.IO.File]::Exists($oldShim)) {
+                Remove-Item -LiteralPath $oldShim -Force -ErrorAction SilentlyContinue
+            }
+            if (-not $override -and -not $shim) {
                 Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
             }
-            _RegisterBinDir (Split-Path -Parent $exe)
-            _SetInstallState $App $LatestVersion $Asset.name $exe $supportFiles
+            _RegisterBinDir (Split-Path -Parent $(if ($shim) { $shim } else { $exe }))
+            _SetInstallState $App $LatestVersion $Asset.name $exe $supportFiles $shim
             Write-Host "Installed $AppName to $exe" -ForegroundColor Green
         }
         finally { _ResumePausedPayload $paused }
@@ -2286,7 +2322,8 @@ function _Remove {
         $b = $_.Value
         ($b.bin_dir -and $b.bin_dir.TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) -or
         ($b.PSObject.Properties['installed'] -and $b.installed -and $b.installed.path -and
-         (Split-Path -Parent $b.installed.path).TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\'))
+         (Split-Path -Parent $b.installed.path).TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) -or
+        ($b.PSObject.Properties['installed'] -and $b.installed -and $b.installed.PSObject.Properties['shim'] -and $b.installed.shim)
     })
     if ($stillUsing.Count -eq 0) { _UnregisterBinDir $SharedBinDir }
     _SaveConfig $config
@@ -2328,6 +2365,18 @@ function _PurgeAppFiles($AppName, $App, $Config) {
                 }
                 catch { Write-Host "Failed to delete '$file': $($_.Exception.Message)" -ForegroundColor Red }
             }
+        }
+        $shimPath = if ($App.installed -and $App.installed.PSObject.Properties['shim']) { $App.installed.shim } else { $null }
+        if ($shimPath -and [System.IO.File]::Exists($shimPath)) {
+            try {
+                Remove-Item -LiteralPath $shimPath -Force -ErrorAction Stop
+                Write-Host "Deleted: $(Split-Path -Leaf $shimPath)" -ForegroundColor Gray
+            }
+            catch { Write-Host "Failed to delete '$shimPath': $($_.Exception.Message)" -ForegroundColor Red }
+        }
+        if ($exePath -and $exePath.StartsWith($AppsDir, [System.StringComparison]::OrdinalIgnoreCase) -and (Test-Path (Split-Path -Parent $exePath))) {
+            try { Remove-Item -LiteralPath (Split-Path -Parent $exePath) -Recurse -Force -ErrorAction Stop; Write-Host "Deleted payload: $AppName" -ForegroundColor Gray }
+            catch { Write-Host "Failed to delete payload '$exePath': $($_.Exception.Message)" -ForegroundColor Red }
         }
         $binDir = $null   # the shared dir itself is not unregistered here
     }
