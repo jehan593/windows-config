@@ -21,6 +21,7 @@ Write-Host ""
 # ==============================================================================
 . "$ConfigPath\helpers\packages.ps1"
 . "$ConfigPath\helpers\registry-value.ps1"
+. "$ConfigPath\helpers\config-merge.ps1"
 . "$ConfigPath\helpers\font-install.ps1"
 . "$ConfigPath\helpers\repo-list.ps1"
 
@@ -239,6 +240,14 @@ foreach ($hive in $RegistryHives) {
         $regPath = "${hive}:\$($entry.path)"
         Set-RegistryValues -RegPath $regPath -Values $entry.values
     }
+}
+
+Write-Host "`n> Applying Config Merges" -ForegroundColor Blue
+
+foreach ($result in (Set-Settings)) {
+    if (-not $result.Success) { Write-Host "$($result.Name): $($result.Error)" -ForegroundColor Red }
+    elseif ($result.Changed) { Write-Host "Updated $($result.Name): $($result.Path)" -ForegroundColor Green }
+    else { Write-Host "Already set: $($result.Name)" -ForegroundColor Green }
 }
 
 # ==============================================================================

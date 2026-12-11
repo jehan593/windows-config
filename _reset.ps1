@@ -13,6 +13,7 @@ Assert-Elevated -ScriptPath $PSCommandPath -Title "Reset"
 . "$ConfigPath\helpers\wgm-helper.ps1"
 . "$ConfigPath\helpers\wpm-helper.ps1"
 . "$ConfigPath\helpers\registry-value.ps1"
+. "$ConfigPath\helpers\config-merge.ps1"
 . "$ConfigPath\helpers\repo-list.ps1"
 
 # ==============================================================================
@@ -72,6 +73,13 @@ foreach ($item in (Get-ChildItem -Path $HomeSourceRoot -Recurse -File)) {
     $relativePath = $item.FullName.Substring($HomeSourceRoot.Length + 1)
     $destPath = Join-Path $HOME $relativePath
     Remove-Symlink $destPath
+}
+
+Write-Host "`n> Restoring Config Merges..." -ForegroundColor Blue
+foreach ($result in (Restore-Settings)) {
+    if ($result.Error) { Write-Host "Failed to restore $($result.Name): $($result.Error)" -ForegroundColor Red }
+    elseif ($result.Restored) { Write-Host "Restored original: $($result.Path)" -ForegroundColor Green }
+    else { Write-Host "No backup, left as is: $($result.Path)" -ForegroundColor Gray }
 }
 
 function Remove-RegistryValues {

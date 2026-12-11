@@ -121,7 +121,9 @@
         { "name": "UserFeedbackAllowed", "type": "DWord", "value": 0 },
         { "name": "SafeBrowsingSurveysEnabled", "type": "DWord", "value": 0 },
         { "name": "ShoppingListEnabled", "type": "DWord", "value": 0 },
-        { "name": "PromotionsEnabled", "type": "DWord", "value": 0 }
+        { "name": "PromotionsEnabled", "type": "DWord", "value": 0 },
+        { "name": "UrlKeyedAnonymizedDataCollectionEnabled", "type": "DWord", "value": 0 },
+        { "name": "DomainReliabilityAllowed", "type": "DWord", "value": 0 }
       ]
     }
   ],
@@ -143,6 +145,20 @@
       "values": [
         { "name": "StartupDelayInMSec", "type": "DWord", "value": 1 },
         { "name": "WaitForIdleState", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "Environment",
+      "values": [
+        { "name": "T3CODE_TELEMETRY_ENABLED", "type": "String", "value": "false" }
+      ]
+    },
+    {
+      "path": "Software\\Policies\\Microsoft\\office\\16.0\\common\\privacy",
+      "values": [
+        { "name": "disconnectedstate", "type": "DWord", "value": 2 },
+        { "name": "usercontentdisabled", "type": "DWord", "value": 2 },
+        { "name": "controllerconnectedservicesenabled", "type": "DWord", "value": 2 }
       ]
     }
   ]
