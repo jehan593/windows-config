@@ -87,6 +87,211 @@ function _BackupMergeFile([string]$Path)
     if ((Test-Path $Path) -and -not (Test-Path $backup)) { Copy-Item $Path $backup }
 }
 
+function _HasJsonComments([string]$Text)
+{
+    foreach ($m in [regex]::Matches($Text, '"(?:\\.|[^"\\])*"|(//|/\*)'))
+    {
+        if ($m.Groups[1].Success) { return $true }
+    }
+    return $false
+}
+
+function _EnsureTrailingComma([string]$Line)
+{
+    $commentIndex = -1
+    foreach ($m in [regex]::Matches($Line, '"(?:\\.|[^"\\])*"|(//|/\*)'))
+    {
+        if ($m.Groups[1].Success) { $commentIndex = $m.Index; break }
+    }
+
+    $code   = if ($commentIndex -ge 0) { $Line.Substring(0, $commentIndex) } else { $Line }
+    $suffix = if ($commentIndex -ge 0) { $Line.Substring($commentIndex) } else { '' }
+    $trimmed = $code.TrimEnd()
+    if ($trimmed.EndsWith(',')) { return $Line }
+
+    $ws = $code.Substring($trimmed.Length)
+    return "$trimmed,$ws$suffix"
+}
+
+function _FormatJsoncEntry([string]$Key, $Value, [string]$Indent)
+{
+    if ($Value -is [System.Collections.IDictionary])
+    {
+        $out = [System.Collections.Generic.List[string]]::new()
+        $out.Add("$Indent`"$Key`": {")
+        $keys = @($Value.Keys)
+        for ($i = 0; $i -lt $keys.Count; $i++)
+        {
+            $subLines = _FormatJsoncEntry -Key $keys[$i] -Value $Value[$keys[$i]] -Indent "$Indent  "
+            if ($i -lt $keys.Count - 1) { $subLines[-1] = "$($subLines[-1])," }
+            foreach ($l in $subLines) { $out.Add($l) }
+        }
+        $out.Add("$Indent}")
+        return , $out.ToArray()
+    }
+
+    $valJson = $Value | ConvertTo-Json -Compress
+    return , @("$Indent`"$Key`": $valJson")
+}
+
+function _LineHasJsonCode([string]$Line, [ref]$InBlockComment)
+{
+    $hasCode = $false
+    foreach ($m in [regex]::Matches($Line, '"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*|\*/|[^\s"/]+|/'))
+    {
+        $tok = $m.Value
+        if ($InBlockComment.Value)
+        {
+            if ($tok -eq '*/') { $InBlockComment.Value = $false }
+            continue
+        }
+        if ($tok -eq '/*') { $InBlockComment.Value = $true; continue }
+        if ($tok.StartsWith('//')) { break }
+        $hasCode = $true
+    }
+    return $hasCode
+}
+
+# Inserts missing keys as lines into a JSONC file so comments and formatting survive.
+# Existing keys with a different value are left untouched and reported for hand editing.
+function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDictionary]$Settings)
+{
+    $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
+    $data = $Text | ConvertFrom-Json -AsHashtable
+    if ($data -isnot [System.Collections.IDictionary])
+    {
+        $result.Error = 'invalid JSON object; edit by hand'
+        return $result
+    }
+
+    $edits = [System.Collections.Generic.List[object]]::new()
+    foreach ($key in $Settings.Keys)
+    {
+        if (-not $data.ContainsKey($key))
+        {
+            $edits.Add([pscustomobject]@{ Parent = ''; Key = $key; Value = $Settings[$key] })
+        }
+        elseif ($Settings[$key] -is [System.Collections.IDictionary])
+        {
+            if ($data[$key] -isnot [System.Collections.IDictionary])
+            {
+                $result.Error = "wrong existing value for '$key'; edit by hand"
+                return $result
+            }
+            foreach ($sub in $Settings[$key].Keys)
+            {
+                if (-not $data[$key].ContainsKey($sub))
+                {
+                    $edits.Add([pscustomobject]@{ Parent = $key; Key = $sub; Value = $Settings[$key][$sub] })
+                }
+                elseif (-not (_ValueMatches $data[$key][$sub] $Settings[$key][$sub]))
+                {
+                    $result.Error = "wrong existing value for '$key.$sub'; edit by hand"
+                    return $result
+                }
+            }
+        }
+        elseif (-not (_ValueMatches $data[$key] $Settings[$key]))
+        {
+            $result.Error = "wrong existing value for '$key'; edit by hand"
+            return $result
+        }
+    }
+
+    if ($edits.Count -eq 0)
+    {
+        $result.Success = $true
+        return $result
+    }
+
+    $eol = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $rawLines = [regex]::Split($Text, "\r?\n")
+    $list = [System.Collections.Generic.List[string]]::new([string[]]$rawLines)
+    if ($list.Count -gt 0 -and $list[-1] -eq '') { $list.RemoveAt($list.Count - 1) }
+
+    foreach ($edit in $edits)
+    {
+        $opener = -1
+        $closer = -1
+        $indent = ''
+
+        if (-not $edit.Parent)
+        {
+            for ($i = 0; $i -lt $list.Count; $i++)
+            {
+                if ($list[$i] -match '^\s*\{\s*(//.*)?$') { $opener = $i; break }
+            }
+            for ($i = $list.Count - 1; $i -ge 0; $i--)
+            {
+                if ($list[$i] -match '^\s*\}') { $closer = $i; break }
+            }
+        }
+        else
+        {
+            $pat = '^(\s*)"' + [regex]::Escape($edit.Parent) + '"\s*:\s*\{\s*(//.*)?$'
+            for ($i = 0; $i -lt $list.Count; $i++)
+            {
+                if ($list[$i] -match $pat) { $opener = $i; $indent = $Matches[1]; break }
+            }
+            if ($opener -lt 0) { $result.Error = 'unsupported formatting; edit by hand'; return $result }
+
+            $closePat = '^' + [regex]::Escape($indent) + '\}'
+            for ($i = $opener + 1; $i -lt $list.Count; $i++)
+            {
+                if ($list[$i] -match $closePat) { $closer = $i; break }
+            }
+        }
+
+        if ($opener -lt 0 -or $closer -le $opener)
+        {
+            $result.Error = 'unsupported formatting; edit by hand'
+            return $result
+        }
+
+        $inBlock = $false
+        $last = $opener
+        for ($i = 0; $i -lt $closer; $i++)
+        {
+            $hasCode = _LineHasJsonCode $list[$i] ([ref]$inBlock)
+            if ($i -gt $opener -and $hasCode) { $last = $i }
+        }
+
+        if ($last -eq $opener)
+        {
+            $entryIndent = "$indent  "
+        }
+        else
+        {
+            $list[$last] = _EnsureTrailingComma $list[$last]
+            $entryIndent = if ($list[$last] -match '^(\s*)') { $Matches[1] } else { "$indent  " }
+        }
+
+        $newLines = _FormatJsoncEntry -Key $edit.Key -Value $edit.Value -Indent $entryIndent
+        $insertAt = $last + 1
+        for ($j = 0; $j -lt $newLines.Count; $j++)
+        {
+            $list.Insert($insertAt + $j, $newLines[$j])
+        }
+    }
+
+    $newText = ($list -join $eol) + $eol
+    $verified = $newText | ConvertFrom-Json -AsHashtable
+    foreach ($key in $Settings.Keys)
+    {
+        if (-not (_ValueMatches $verified[$key] $Settings[$key]))
+        {
+            $result.Error = 'failed to validate merged JSONC; edit by hand'
+            return $result
+        }
+    }
+
+    _BackupMergeFile $Path
+    [System.IO.File]::WriteAllText($Path, $newText)
+    $result.Success = $true
+    $result.Changed = $true
+    return $result
+}
+
 function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settings)
 {
     $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
@@ -98,19 +303,9 @@ function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settin
             $text = Get-Content $Path -Raw
             if ($text.Trim())
             {
-                if ($text -match '(?m)^\s*(//|/\*)')
+                if (_HasJsonComments $text)
                 {
-                    # Rewriting would drop comments. A commented file is only accepted
-                    # when it already has every wanted value, otherwise it is left for hand edits.
-                    $data = $text -replace '(?m)^\s*//.*$', '' -replace ',(\s*[}\]])', '$1' | ConvertFrom-Json -AsHashtable
-                    $allMatch = $true
-                    foreach ($key in $Settings.Keys)
-                    {
-                        if (-not (_ValueMatches $data[$key] $Settings[$key])) { $allMatch = $false }
-                    }
-                    $result.Success = $allMatch
-                    if (-not $allMatch) { $result.Error = 'contains comments; edit by hand' }
-                    return $result
+                    return (_SetJsoncSettings -Path $Path -Text $text -Settings $Settings)
                 }
                 $data = $text | ConvertFrom-Json -AsHashtable
             }
