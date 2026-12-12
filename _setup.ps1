@@ -1,6 +1,10 @@
 # ==============================================================================
 # 1. WINGET PACKAGES & SELF-ELEVATION
 # ==============================================================================
+param(
+    [switch]$WingetDone
+)
+
 $ConfigPath = $PSScriptRoot
 
 . "$ConfigPath\helpers\elevate.ps1"
@@ -12,13 +16,14 @@ $ConfigPath = $PSScriptRoot
 # services, and symlink operations.
 #
 # A launch that starts elevated still runs the phase (winget cannot install
-# user-scope packages from an admin context), and the marker keeps the
-# elevated relaunch from checking everything a second time.
+# user-scope packages from an admin context). The relaunch passes -WingetDone
+# because 'wt new-tab' hands the tab to the running Terminal instance and so
+# does not carry this process's environment.
 $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
 
-if ($env:WINDOWS_CONFIG_WINGET_DONE -ne "1")
+if (-not $WingetDone)
 {
     Write-Host "`n>Winget Packages" -ForegroundColor Blue
     if ($isAdmin)
@@ -61,12 +66,9 @@ if ($env:WINDOWS_CONFIG_WINGET_DONE -ne "1")
             }
         }
     }
-
-    # Inherited by the elevated relaunch so it skips the phase.
-    $env:WINDOWS_CONFIG_WINGET_DONE = "1"
 }
 
-Assert-Elevated -ScriptPath $PSCommandPath -Title "Setup"
+Assert-Elevated -ScriptPath $PSCommandPath -Title "Setup" -Arguments @("-WingetDone")
 
 # ==============================================================================
 # 2. PRE-FLIGHT
