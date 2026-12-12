@@ -1,9 +1,71 @@
 # ==============================================================================
-# 1. SELF-ELEVATION BLOCK
+# 1. WINGET PACKAGES & SELF-ELEVATION
 # ==============================================================================
 $ConfigPath = $PSScriptRoot
 
 . "$ConfigPath\helpers\elevate.ps1"
+. "$ConfigPath\helpers\packages.ps1"
+
+# Run the winget phase before setup elevates. Packages can install per-user,
+# while winget can request elevation itself when an individual machine-scope
+# installer needs it. The rest of setup then runs elevated for registry,
+# services, and symlink operations.
+#
+# A launch that starts elevated still runs the phase (winget cannot install
+# user-scope packages from an admin context), and the marker keeps the
+# elevated relaunch from checking everything a second time.
+$isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator
+)
+
+if ($env:WINDOWS_CONFIG_WINGET_DONE -ne "1")
+{
+    Write-Host "`n>Winget Packages" -ForegroundColor Blue
+    if ($isAdmin)
+    {
+        Write-Host "Running elevated: user-scope packages may fail. Run setup.bat without 'Run as administrator'." -ForegroundColor Yellow
+    }
+
+    # One 'winget export' instead of a 'winget list' spawn per app. If export
+    # fails, fall back to checking each package individually.
+    $exportFile = Join-Path $env:TEMP "winget_setup_export.json"
+    $installedIds = $null
+    try
+    {
+        winget export -o $exportFile -s winget --accept-source-agreements --disable-interactivity --nowarn 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $exportFile)) {
+            $packages = @((Get-Content $exportFile -Raw | ConvertFrom-Json).Sources.Packages)
+            if ($packages.Count -gt 0) { $installedIds = @($packages | ForEach-Object { $_.PackageIdentifier }) }
+        }
+    }
+    catch { $installedIds = $null }
+    Remove-Item $exportFile -Force -ErrorAction SilentlyContinue
+
+    foreach ($app in (Get-WingetApps))
+    {
+        Write-Host "`n--- $app ---" -ForegroundColor DarkGray
+        if ($installedIds) {
+            $installed = $app -in $installedIds
+        } else {
+            $installed = winget list --id $app --source winget --exact 2>$null | Select-String -Pattern $app
+        }
+
+        if ($installed) {
+            Write-Host "Already installed: $app" -ForegroundColor Green
+        } else {
+            winget install --id $app --source winget --silent --accept-package-agreements --accept-source-agreements
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "Installed: $app" -ForegroundColor Green
+            } else {
+                Write-Host "Failed to install $app (winget exit code $LASTEXITCODE)" -ForegroundColor Red
+            }
+        }
+    }
+
+    # Inherited by the elevated relaunch so it skips the phase.
+    $env:WINDOWS_CONFIG_WINGET_DONE = "1"
+}
+
 Assert-Elevated -ScriptPath $PSCommandPath -Title "Setup"
 
 # ==============================================================================
@@ -19,55 +81,10 @@ Write-Host ""
 # ==============================================================================
 # 3. PACKAGE MANAGERS & CORE TOOLS
 # ==============================================================================
-. "$ConfigPath\helpers\packages.ps1"
 . "$ConfigPath\helpers\registry-value.ps1"
 . "$ConfigPath\helpers\config-merge.ps1"
 . "$ConfigPath\helpers\font-install.ps1"
 . "$ConfigPath\helpers\repo-list.ps1"
-
-Write-Host "`n>Winget Packages" -ForegroundColor Blue
-
-# One 'winget export' instead of a 'winget list' spawn per app: the JSON is
-# structured, so the already-installed decision for all 14 packages costs a
-# single process instead of one per package. If the export can't be produced
-# (offline, bad exit), the old one-package-at-a-time check keeps setup working.
-$exportFile = Join-Path $env:TEMP "winget_setup_export.json"
-$installedIds = $null
-try
-{
-    winget export -o $exportFile -s winget --accept-source-agreements --disable-interactivity --nowarn 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0 -and (Test-Path $exportFile)) {
-        $packages = @((Get-Content $exportFile -Raw | ConvertFrom-Json).Sources.Packages)
-        if ($packages.Count -gt 0) { $installedIds = @($packages | ForEach-Object { $_.PackageIdentifier }) }
-    }
-}
-catch
-{
-    $installedIds = $null
-}
-Remove-Item $exportFile -Force -ErrorAction SilentlyContinue
-
-foreach ($app in (Get-WingetApps))
-{
-    Write-Host "`n--- $app ---" -ForegroundColor DarkGray
-
-    if ($installedIds) {
-        $installed = $app -in $installedIds
-    } else {
-        $installed = winget list --id $app --source winget --exact 2>$null | Select-String -Pattern $app
-    }
-
-    if ($installed) {
-        Write-Host "Already installed: $app" -ForegroundColor Green
-    } else {
-        winget install --id $app --source winget --silent --accept-package-agreements --accept-source-agreements
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "Installed: $app" -ForegroundColor Green
-        } else {
-            Write-Host "Failed to install $app (winget exit code $LASTEXITCODE)" -ForegroundColor Red
-        }
-    }
-}
 
 Write-Host "`n>PowerShell Modules" -ForegroundColor Blue
 
@@ -314,7 +331,7 @@ foreach ($entry in (Get-RepoList)) {
 # ==============================================================================
 . "$ConfigPath\helpers\gitget-apps.ps1"
 
-Write-Host "`n>Managed CLI Tools (gitget)" -ForegroundColor Blue
+Write-Host "`n>Gitget Tools" -ForegroundColor Blue
 
 # One invocation tracks and installs the whole manifest: the tool is parsed
 # once and shares its GitHub session, instead of a 'gitget add' per app.
@@ -387,14 +404,20 @@ if ($effectivePolicy -in @('Bypass', 'Unrestricted', 'RemoteSigned'))
 }
 else
 {
-    try
+    # A higher-precedence policy scope can make Set-ExecutionPolicy report an
+    # error even though the CurrentUser value is written, so judge the result
+    # instead of the exception.
+    try { Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction Stop }
+    catch { }
+
+    $effectivePolicy = Get-ExecutionPolicy -Scope CurrentUser
+    if ($effectivePolicy -in @('Bypass', 'Unrestricted', 'RemoteSigned'))
     {
-        Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction Stop
-        Write-Host "Execution policy set to RemoteSigned (CurrentUser)" -ForegroundColor Green
+        Write-Host "Execution policy set to $effectivePolicy (CurrentUser)" -ForegroundColor Green
     }
-    catch
+    else
     {
-        Write-Host "Could not set execution policy at CurrentUser scope: $_" -ForegroundColor Yellow
+        Write-Host "Execution policy not applied (CurrentUser: $effectivePolicy)" -ForegroundColor Yellow
     }
 }
 

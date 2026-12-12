@@ -374,7 +374,7 @@ if (Test-Path $gitgetConf) {
 # ==============================================================================
 # 6c. GITGET-MANAGED APPS PURGE
 # ==============================================================================
-Write-Host "`n>Managed CLI Tools (gitget)" -ForegroundColor Blue
+Write-Host "`n>Gitget Tools" -ForegroundColor Blue
 
 # gitget cleans up after itself: it knows which payload dirs it put on the
 # PATH and which files it owns. Reset only asks it to remove everything.
