@@ -5,7 +5,16 @@ $ConfigPath = $env:WINDOWS_CONFIG_PATH
 if (-not $ConfigPath) { $ConfigPath = $PSScriptRoot }
 
 . "$ConfigPath\helpers\elevate.ps1"
-Assert-Elevated -ScriptPath $PSCommandPath -Title "Reset"
+
+try
+{
+    Assert-Elevated -ScriptPath $PSCommandPath -Title "Reset"
+}
+catch
+{
+    Write-Host "Elevation failed or was cancelled; reset stopped." -ForegroundColor Yellow
+    exit 1
+}
 
 . "$ConfigPath\helpers\backup-wg-configs.ps1"
 . "$ConfigPath\helpers\packages.ps1"

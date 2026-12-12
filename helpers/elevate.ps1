@@ -23,11 +23,15 @@ function Assert-Elevated
 
     if (Get-Command wt -ErrorAction SilentlyContinue)
     {
-        Start-Process -FilePath wt -ArgumentList "new-tab --title `"$Title`" `"$currentRuntime`" $psArgs" -Verb RunAs
+        Start-Process -FilePath wt -ArgumentList "new-tab --title `"$Title`" `"$currentRuntime`" $psArgs" -Verb RunAs -ErrorAction Stop
     }
     else
     {
-        Start-Process -FilePath $currentRuntime -ArgumentList $psArgs -Verb RunAs
+        Start-Process -FilePath $currentRuntime -ArgumentList $psArgs -Verb RunAs -ErrorAction Stop
     }
-    exit
+
+    # 2 tells the launching batch file that this window handed off to an
+    # elevated one, so it can hold itself open or close accordingly. A cancelled
+    # or failed elevation throws instead (the caller reports it and exits 1).
+    exit 2
 }

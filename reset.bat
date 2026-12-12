@@ -20,6 +20,16 @@ if not exist "%~dp0_reset.ps1" (
 echo Starting reset...
 "!PWSH!" -NoProfile -ExecutionPolicy Bypass -File "%~dp0_reset.ps1"
 
+:: A cancelled or failed elevation (1) must stay on screen when the window is
+:: launched (double-click); a handoff (2) and a prompt run need no pause.
+set "RC=%errorlevel%"
+echo %cmdcmdline% | find /i "%~nx0" >nul
+if not errorlevel 1 if !RC!==1 (
+    echo.
+    echo Press any key to continue.
+    pause >nul
+)
+
 endlocal
 goto :eof
 

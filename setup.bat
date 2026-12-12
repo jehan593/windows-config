@@ -41,6 +41,22 @@ if not exist "%~dp0_setup.ps1" (
 echo Starting setup...
 "!PWSH!" -NoProfile -ExecutionPolicy Bypass -File "%~dp0_setup.ps1"
 
+:: ----------------------------------------
+:: Hold a double-clicked window open
+:: ----------------------------------------
+:: _setup.ps1 exits 2 when it hands off to the elevated window and 1 when it
+:: stops early. A double-click starts this through 'cmd /c', so the window
+:: closes with the batch and its output would go with it; a batch typed at a
+:: prompt leaves its output in the terminal. cmdcmdline carries this batch's
+:: name only in the launched shape, not in the prompt.
+set "RC=%errorlevel%"
+echo %cmdcmdline% | find /i "%~nx0" >nul
+if not errorlevel 1 if !RC! GEQ 1 (
+    echo.
+    echo Press any key to continue.
+    pause >nul
+)
+
 endlocal
 goto :eof
 

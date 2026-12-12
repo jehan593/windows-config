@@ -68,7 +68,20 @@ if (-not $WingetDone)
     }
 }
 
-Assert-Elevated -ScriptPath $PSCommandPath -Title "Setup" -Arguments @("-WingetDone")
+if (-not $isAdmin)
+{
+    Write-Host "`nContinuing setup in an elevated window..." -ForegroundColor Gray
+}
+
+try
+{
+    Assert-Elevated -ScriptPath $PSCommandPath -Title "Setup" -Arguments @("-WingetDone")
+}
+catch
+{
+    Write-Host "Elevation failed or was cancelled; setup stopped." -ForegroundColor Yellow
+    exit 1
+}
 
 # ==============================================================================
 # 2. PRE-FLIGHT
