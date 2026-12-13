@@ -1,4 +1,4 @@
 user_pref("network.proxy.failover_direct", false);
 user_pref("network.proxy.allow_bypass", false);
-user_pref("media.peerconnection.ice.proxy_only_if_behind_proxy", false);
+user_pref("media.peerconnection.ice.proxy_only_if_behind_proxy", true);
 user_pref("browser.taskbar.lists.frequent.enabled", false);
