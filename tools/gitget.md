@@ -179,10 +179,10 @@ the first source that answers:
 3. The recorded version as a last resort, reported as unverified.
 
 The result is never guessed. A payload that changed outside gitget and cannot
-report a version is *inconclusive*: the check says so and the update is
-skipped, because overwriting it could downgrade a self-updated program. Use
-`gitget update -Reinstall` to overwrite it deliberately. A payload that was
-deleted is *missing* and is installed again.
+report a version is *inconclusive*: `check` skips it and `update` asks for
+confirmation before overwriting it, because overwriting could downgrade a
+self-updated program. Use `gitget update -Reinstall` to overwrite it without
+prompting. A payload that was deleted is *missing* and is installed again.
 
 When a self-updating program reports its own version, the new hash and version
 are recorded, so the next check is verified again.

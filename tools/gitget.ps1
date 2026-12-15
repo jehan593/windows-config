@@ -2456,7 +2456,9 @@ function _CheckOne($appName, $app, $ProxyUrl, [switch]$Force, [switch]$Quiet) {
             # The installed copy changed outside gitget and does not report a
             # version - we cannot prove an update is needed, and overwriting a
             # possibly newer build would be a downgrade.
-            Write-Host "$appName changed outside gitget - skipped" -ForegroundColor Yellow
+            if (-not $Quiet) {
+                Write-Host "$appName changed outside gitget - skipped" -ForegroundColor Yellow
+            }
         }
         else {
             $hasUpdate = _TestIsNewer $latestVersion $current
@@ -2600,9 +2602,9 @@ function _Update {
 
     $proxyUrl = _ResolveProxy
     $updatable = [System.Collections.Generic.List[PSCustomObject]]::new()
+    $modifiedItems = [System.Collections.Generic.List[PSCustomObject]]::new()
     $errorCount = 0
-    $unverifiedCount = 0
-    $modifiedCount = 0
+    $unverifiedOtherCount = 0
     $script:checkErrors = @()
     _PrimeReleaseCaches $targets $proxyUrl -Force:$Force
     foreach ($prop in $targets) {
@@ -2615,16 +2617,24 @@ function _Update {
             continue
         }
         if ($result.configChanged) { _SaveConfig $config }
-        if (-not $result.verified) { $unverifiedCount++ }
+        if (-not $result.verified -and -not $result.modified) { $unverifiedOtherCount++ }
         $release = $result.release
         $latestVersion = _ExtractConfiguredVersion $release.tag_name $app.release_version_regex
+        $item = [PSCustomObject]@{
+            appName = $appName
+            app     = $app
+            release = $release
+            latest  = $latestVersion
+        }
         $forced = $false
         if ($result.modified) {
-            $modifiedCount++
             # The installed copy changed outside gitget and reports no version.
-            # Only an explicit reinstall is allowed to overwrite it.
-            $forced = [bool]$Reinstall
-            if (-not $forced) { continue }
+            # Ask before overwriting unless -Reinstall was given explicitly.
+            if (-not $Reinstall) {
+                $modifiedItems.Add($item)
+                continue
+            }
+            $forced = $true
         }
         elseif ($result.detected.source -eq 'missing') {
             # The payload was deleted - put the tracked release back.
@@ -2632,43 +2642,57 @@ function _Update {
         }
         if (-not $result.hasUpdate -and -not $forced) { continue }
 
-        $updatable.Add([PSCustomObject]@{
-            appName = $appName
-            app     = $app
-            release = $release
-            latest  = $latestVersion
-        })
+        $updatable.Add($item)
     }
 
-    if ($modifiedCount -gt 0 -and -not $Reinstall) {
-        Write-Host "$modifiedCount copy/copies changed outside gitget - skipped (use -Reinstall)" -ForegroundColor Yellow
-    }
     _WriteCheckErrors
-    if ($errorCount -gt 0 -and $updatable.Count -eq 0) {
-        return
-    }
-    if ($updatable.Count -eq 0) {
-        if ($unverifiedCount -gt 0) { Write-Host "$unverifiedCount version(s) unverified" -ForegroundColor Yellow }
+    if ($updatable.Count -eq 0 -and $modifiedItems.Count -eq 0) {
+        if ($errorCount -gt 0) { return }
+        if ($unverifiedOtherCount -gt 0) { Write-Host "$unverifiedOtherCount version(s) unverified" -ForegroundColor Yellow }
         else { Write-Host "Up to date" -ForegroundColor Green }
         return
     }
 
-    $toUpdate = if ($All -or $Target) {
-        $updatable
+    $picked = if ($All -or $Target) {
+        @($updatable)
     }
-    else {
+    elseif ($updatable.Count -gt 0) {
         $lines = @($updatable | ForEach-Object {
             $cur = if ($_.app.current_version) { $_.app.current_version } else { "?" }
             "{0}  ({1} -> {2})" -f $_.appName, $cur, $_.latest
         })
         $selected = @($lines | fzf --multi --reverse --height=40% --header="Tab: multi-select, esc: cancel" --prompt="update> ")
-        if ($selected.Count -eq 0) { return }
-        $picked = @()
+        $sel = @()
         foreach ($s in $selected) {
             $idx = [array]::IndexOf($lines, $s)
-            if ($idx -ge 0) { $picked += $updatable[$idx] }
+            if ($idx -ge 0) { $sel += $updatable[$idx] }
         }
-        $picked
+        $sel
+    }
+    else {
+        @()
+    }
+
+    $confirmedModified = [System.Collections.Generic.List[PSCustomObject]]::new()
+    $skippedModified = 0
+    foreach ($item in $modifiedItems) {
+        $cur = if ($item.app.current_version) { $item.app.current_version } else { "?" }
+        $resp = Read-Host "$($item.appName) changed outside gitget (recorded: $cur, tracked: $($item.latest)). Reinstall? (y/N)"
+        if ($resp -and $resp.Trim().ToLower() -in @('y', 'yes')) {
+            $confirmedModified.Add($item)
+        }
+        else {
+            $skippedModified++
+        }
+    }
+    if ($skippedModified -gt 0) {
+        Write-Host "$skippedModified copy/copies changed outside gitget - skipped" -ForegroundColor Yellow
+    }
+
+    $toUpdate = @($picked) + @($confirmedModified)
+    if ($toUpdate.Count -eq 0) {
+        if ($skippedModified -eq 0 -and $unverifiedOtherCount -gt 0) { Write-Host "$unverifiedOtherCount version(s) unverified" -ForegroundColor Yellow }
+        return
     }
 
     Write-Host ""

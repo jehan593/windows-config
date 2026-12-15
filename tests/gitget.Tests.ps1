@@ -850,4 +850,40 @@ Assert ((Split-Path -Leaf $shimPath) -eq 'multi.cmd') 'The shim was not named af
 Assert ((Get-Content -LiteralPath $shimPath -Raw).Trim() -eq ('@"' + (Join-Path $shimStage 'multi.exe') + '" %*')) 'The shim does not forward to the program'
 [System.IO.Directory]::Delete($shimRoot, $true)
 
+# --- modified copies prompt for confirmation in update unless -Reinstall ---
+$script:modInstalled = $false
+function _GetInstalledVersion { @{ version = $null; source = 'modified' } }
+function _SelectAsset { [pscustomobject]@{ name = 'app-v2.0.zip' } }
+function _InstallAppPayload { $script:modInstalled = $true; $true }
+function fzf { throw 'fzf must not run when only modified copies exist' }
+$modApp = [pscustomobject]@{ repo='example/app'; tag_family='v'; current_version='v1.0'
+    current_asset='app-v1.0.zip'; pattern='*app*.zip'; install_dir='unused'; last_checked=$null; install_type='archive' }
+$script:config = [pscustomobject]@{ apps = [pscustomobject]@{ modapp = $modApp } }
+$script:releases = @((Release 'v2.0' 'app-v2.0.zip'))
+$Target = $null; $All = $true; $Force = $false; $Reinstall = $false
+
+$script:prompted = 0; $script:saves = 0; $script:modInstalled = $false
+function Read-Host { $script:prompted++; 'n' }
+_Update
+Assert ($script:prompted -eq 1) 'Update did not ask before overwriting a modified copy'
+Assert (-not $script:modInstalled -and $script:saves -eq 0) 'Declining confirmation still reinstalled the modified copy'
+
+$script:prompted = 0; $script:saves = 0; $script:modInstalled = $false
+function Read-Host { $script:prompted++; 'y' }
+_Update
+Assert ($script:prompted -eq 1) 'Update did not prompt for the modified copy'
+Assert ($script:modInstalled -and $script:saves -eq 1) 'Confirming reinstall did not install and save the modified copy'
+
+$All = $false
+$script:prompted = 0; $script:saves = 0; $script:modInstalled = $false
+_Update
+Assert ($script:prompted -eq 1 -and $script:modInstalled -and $script:saves -eq 1) 'Interactive update without normal updates did not handle modified confirmation'
+
+$All = $true; $Reinstall = $true
+$script:prompted = 0; $script:saves = 0; $script:modInstalled = $false
+_Update
+Assert ($script:prompted -eq 0) 'Update with -Reinstall still prompted for confirmation'
+Assert ($script:modInstalled -and $script:saves -eq 1) 'Update with -Reinstall did not reinstall the modified copy'
+$Reinstall = $false
+
 Write-Host "Passed $script:passed offline regression assertions." -ForegroundColor Green
