@@ -347,6 +347,37 @@ foreach ($entry in (Get-RepoList)) {
 }
 
 # ==============================================================================
+# 5.5. WALLPAPER SLIDESHOW
+# ==============================================================================
+Write-Host "`n>Wallpaper Slideshow" -ForegroundColor Blue
+
+try
+{
+    $wallpaperDir = Join-Path $env:USERPROFILE "Pictures\my-wallpapers"
+    if (-not (Test-Path $wallpaperDir)) {
+        Write-Host "Wallpaper directory not found: $wallpaperDir (skipping slideshow setup)" -ForegroundColor Yellow
+    }
+    else {
+        $pathBytes = [System.Text.Encoding]::Unicode.GetBytes($wallpaperDir)
+        $nullTerminator = [byte[]](0x00, 0x00)
+
+        $header = [byte[]](
+            0x01, 0x00, 0x00, 0x00,  # dwSlideshowOptions (enabled)
+            0x00, 0x00, 0x00, 0x00,  # dwChangePeriod (overridden by SlideshowInterval)
+            0x00, 0x00, 0x00, 0x00   # dwRandomOrder (off)
+        )
+        $binary = $header + $pathBytes + $nullTerminator
+
+        Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "SlideshowSettings" -Value $binary -Type Binary
+        Write-Host "Wallpaper slideshow configured: $wallpaperDir" -ForegroundColor Green
+    }
+}
+catch
+{
+    Write-Host "Failed to configure wallpaper slideshow: $($_.Exception.Message)" -ForegroundColor Red
+}
+
+# ==============================================================================
 # 6. TOOLS & SCRIPTS
 # ==============================================================================
 . "$ConfigPath\helpers\gitget-apps.ps1"

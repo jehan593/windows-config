@@ -210,6 +210,13 @@
       "values": [
         { "name": "{645FF040-5081-101B-9F08-00AA002F954E}", "type": "DWord", "value": 1 }
       ]
+    },
+    {
+      "path": "Control Panel\\Desktop",
+      "values": [
+        { "name": "SlideshowInterval", "type": "DWord", "value": 600000 },
+        { "name": "PicturePosition", "type": "DWord", "value": 4 }
+      ]
     }
   ]
 }
