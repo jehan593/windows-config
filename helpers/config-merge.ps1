@@ -18,6 +18,7 @@ function Get-MergeTargets
                 'check_for_update_on_startup' = 'false'
                 'analytics.enabled'           = 'false'
                 'feedback.enabled'            = 'false'
+                'tui.theme'                   = '"nord"'
             }
         }
         [pscustomobject]@{
@@ -45,6 +46,17 @@ function Get-MergeTargets
             Settings = [ordered]@{
                 'update' = 'disable'
                 'share'  = 'disabled'
+            }
+        }
+        [pscustomobject]@{
+            Name     = 'OpenCode CLI theme'
+            Path     = "$HOME\.config\opencode\cli.json"
+            Format   = 'json'
+            Settings = [ordered]@{
+                'theme' = [ordered]@{
+                    'name' = 'nord'
+                    'mode' = 'system'
+                }
             }
         }
         [pscustomobject]@{
