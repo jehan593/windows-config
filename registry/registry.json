@@ -189,7 +189,6 @@
     {
       "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
       "values": [
-        { "name": "Accent", "type": "DWord", "value": 12689793 },
         { "name": "EnableTransparency", "type": "DWord", "value": 0 }
       ]
     },
