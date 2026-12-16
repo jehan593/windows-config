@@ -358,17 +358,18 @@ try
         Write-Host "Wallpaper directory not found: $wallpaperDir (skipping slideshow setup)" -ForegroundColor Yellow
     }
     else {
-        $pathBytes = [System.Text.Encoding]::Unicode.GetBytes($wallpaperDir)
-        $nullTerminator = [byte[]](0x00, 0x00)
-
+        # SlideshowSettings REG_BINARY: enabled flag + change period + random order + folder path
+        $pathBytes = [System.Text.Encoding]::Unicode.GetBytes($wallpaperDir + [char]0)
         $header = [byte[]](
             0x01, 0x00, 0x00, 0x00,  # dwSlideshowOptions (enabled)
-            0x00, 0x00, 0x00, 0x00,  # dwChangePeriod (overridden by SlideshowInterval)
+            0x00, 0x00, 0x00, 0x00,  # dwChangePeriod (SlideshowInterval overrides)
             0x00, 0x00, 0x00, 0x00   # dwRandomOrder (off)
         )
-        $binary = $header + $pathBytes + $nullTerminator
+        Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "SlideshowSettings" -Value ($header + $pathBytes) -Type Binary
 
-        Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "SlideshowSettings" -Value $binary -Type Binary
+        # Apply system parameter changes immediately
+        & rundll32.exe user32.dll,UpdatePerUserSystemParameters
+
         Write-Host "Wallpaper slideshow configured: $wallpaperDir" -ForegroundColor Green
     }
 }
