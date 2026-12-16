@@ -185,6 +185,27 @@
         { "name": "usercontentdisabled", "type": "DWord", "value": 2 },
         { "name": "controllerconnectedservicesenabled", "type": "DWord", "value": 2 }
       ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      "values": [
+        { "name": "Accent", "type": "DWord", "value": 12695937 },
+        { "name": "ColorPrevalence", "type": "DWord", "value": 1 },
+        { "name": "EnableTransparency", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "values": [
+        { "name": "ShowTaskViewButton", "type": "DWord", "value": 0 },
+        { "name": "TaskbarAl", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Search",
+      "values": [
+        { "name": "SearchboxTaskbarMode", "type": "DWord", "value": 0 }
+      ]
     }
   ]
 }
