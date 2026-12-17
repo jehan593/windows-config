@@ -497,15 +497,11 @@ function Restore-Settings
 function _GetT3ThemeTarget
 {
     $themeId = 'ovx-theme-8791bd992bea'
-    $source = Join-Path $ConfigPath "data\t3code\themes\$themeId.json"
-    $destination = Join-Path $HOME ".t3\userdata\themes\$themeId.json"
-    $statePath = Join-Path $env:LOCALAPPDATA 'windows-config-files\ps-cache\t3-theme-state.json'
     return [pscustomobject]@{
-        Id = $themeId
-        Source = $source
-        Destination = $destination
-        Backup = "$destination.ai-bak"
-        State = $statePath
+        Id          = $themeId
+        Source      = Join-Path $ConfigPath "data\t3code\themes\$themeId.json"
+        Destination = Join-Path $HOME ".t3\userdata\themes\$themeId.json"
+        Settings    = Join-Path $HOME ".t3\userdata\settings.json"
     }
 }
 
@@ -518,7 +514,6 @@ function _GetT3EnvironmentTheme($Command)
 {
     $output = @(& $Command.Source theme show 2>&1)
     if ($LASTEXITCODE -ne 0) { throw "t3 theme show failed: $($output -join ' ')" }
-
     $line = $output | Where-Object { $_ -match '^Environment theme:' } | Select-Object -First 1
     if (-not $line) { throw 'Could not read the current T3 Code environment theme.' }
     if ($line -match '^Environment theme: not set\.') { return '' }
@@ -535,73 +530,25 @@ function Set-T3Theme
     try
     {
         if (-not (Test-Path -LiteralPath $target.Source)) { throw "Theme file not found: $($target.Source)" }
-        $theme = Get-Content -LiteralPath $target.Source -Raw | ConvertFrom-Json
-        if ($theme.id -ne $target.Id -or $theme.name -ne 'Nord' -or $theme.appearance -ne 'dark')
-        { throw 'The bundled Nord theme file does not match its expected id, name, or appearance.' }
-
         $command = _GetT3ThemeCommand
-        if ($command)
+        if (-not $command) { $result.Error = 't3 CLI not installed'; return $result }
+
+        $current = _GetT3EnvironmentTheme $command
+        $sameFile = (Test-Path -LiteralPath $target.Destination) -and
+            ((Get-FileHash -LiteralPath $target.Destination -Algorithm SHA256).Hash -eq
+             (Get-FileHash -LiteralPath $target.Source -Algorithm SHA256).Hash)
+        if ($current -eq $target.Id -and $sameFile)
         {
-            $state = $null
-            if (Test-Path -LiteralPath $target.State)
-            {
-                $state = Get-Content -LiteralPath $target.State -Raw | ConvertFrom-Json
-            }
-            else
-            {
-                $previousTheme = _GetT3EnvironmentTheme $command
-                $state = [pscustomobject]@{
-                    ManagedTheme = $target.Id
-                    PreviousTheme = $previousTheme
-                    EnvironmentManaged = $true
-                }
-            }
-
-            if (Test-Path -LiteralPath $target.Destination)
-            {
-                if (-not (Test-Path -LiteralPath $target.Backup))
-                { Copy-Item -LiteralPath $target.Destination -Destination $target.Backup }
-            }
-
-            $output = @(& $command.Source theme set $target.Source 2>&1)
-            if ($LASTEXITCODE -ne 0) { throw "t3 theme set failed: $($output -join ' ')" }
-
-            if (-not (Test-Path -LiteralPath $target.State))
-            {
-                $null = New-Item -ItemType Directory -Path (Split-Path $target.State) -Force
-                $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $target.State -Encoding UTF8
-            }
-            elseif (-not $state.EnvironmentManaged)
-            {
-                $state.EnvironmentManaged = $true
-                $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $target.State -Encoding UTF8
-            }
             $result.Success = $true
-            $result.Changed = $true
             return $result
         }
 
-        $null = New-Item -ItemType Directory -Path (Split-Path $target.Destination) -Force
-        if ((Test-Path -LiteralPath $target.Destination) -and -not (Test-Path -LiteralPath $target.Backup))
-        { Copy-Item -LiteralPath $target.Destination -Destination $target.Backup }
-        $needsCopy = -not (Test-Path -LiteralPath $target.Destination)
-        if (-not $needsCopy)
-        {
-            $needsCopy = (Get-FileHash -LiteralPath $target.Destination -Algorithm SHA256).Hash -ne
-                (Get-FileHash -LiteralPath $target.Source -Algorithm SHA256).Hash
-        }
-        if ($needsCopy)
-        {
-            Copy-Item -LiteralPath $target.Source -Destination $target.Destination
-            $result.Changed = $true
-        }
-        if (-not (Test-Path -LiteralPath $target.State))
-        {
-            $null = New-Item -ItemType Directory -Path (Split-Path $target.State) -Force
-            [pscustomobject]@{ ManagedTheme = $target.Id; PreviousTheme = ''; EnvironmentManaged = $false } |
-                ConvertTo-Json -Compress | Set-Content -LiteralPath $target.State -Encoding UTF8
-        }
-        $result.Error = 'T3 Code CLI is not installed; the theme was published but could not be set as the environment default.'
+        _BackupMergeFile $target.Settings
+        _BackupMergeFile $target.Destination
+        $output = @(& $command.Source theme set --id $target.Id $target.Source 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw "t3 theme set failed: $($output -join ' ')" }
+        $result.Success = $true
+        $result.Changed = $true
         return $result
     }
     catch
@@ -616,70 +563,40 @@ function Restore-T3Theme
     $result = [pscustomobject]@{ Name = 'T3 Code Nord theme'; Path = $null; Restored = $false; Error = $null }
     $target = _GetT3ThemeTarget
     $result.Path = $target.Destination
-    $state = $null
-    if (Test-Path -LiteralPath $target.State)
-    {
-        try { $state = Get-Content -LiteralPath $target.State -Raw | ConvertFrom-Json }
-        catch { $result.Error = "Could not read theme state backup: $($_.Exception.Message)"; return $result }
-    }
 
-    $mayRemoveTheme = $false
-    $command = _GetT3ThemeCommand
-    if ($state -and -not $state.EnvironmentManaged)
+    $hasBackup = (Test-Path -LiteralPath "$($target.Settings).ai-bak") -or (Test-Path -LiteralPath "$($target.Destination).ai-bak")
+    $hasDest = Test-Path -LiteralPath $target.Destination
+    if (-not $hasBackup -and -not $hasDest) { return $result }
+
+    try
     {
-        $mayRemoveTheme = $true
-    }
-    elseif ($state -and $command)
-    {
-        try
+        if (Test-Path -LiteralPath "$($target.Settings).ai-bak")
         {
-            $currentTheme = _GetT3EnvironmentTheme $command
-            if ($currentTheme -ne $state.ManagedTheme)
-            {
-                $mayRemoveTheme = $false
-            }
-            else
-            {
-                if ($state.PreviousTheme)
-                {
-                    $output = @(& $command.Source theme set $state.PreviousTheme 2>&1)
-                    if ($LASTEXITCODE -ne 0) { throw "Could not restore previous theme '$($state.PreviousTheme)': $($output -join ' ')" }
-                }
-                else
-                {
-                    $output = @(& $command.Source theme clear 2>&1)
-                    if ($LASTEXITCODE -ne 0) { throw "t3 theme clear failed: $($output -join ' ')" }
-                }
-                $mayRemoveTheme = -not ($state.PreviousTheme -eq $state.ManagedTheme)
-                $result.Restored = $true
-            }
+            Move-Item -LiteralPath "$($target.Settings).ai-bak" -Destination $target.Settings -Force
         }
-        catch { $result.Error = $_.Exception.Message; return $result }
-    }
-    elseif ($state -and $state.EnvironmentManaged -and -not $command)
-    {
-        $result.Error = 'T3 Code CLI is unavailable; could not restore its environment theme.'
+        elseif (Test-Path -LiteralPath $target.Settings)
+        {
+            $command = _GetT3ThemeCommand
+            if (-not $command) { $result.Error = 'T3 CLI unavailable; could not clear its theme'; return $result }
+            $output = @(& $command.Source theme clear 2>&1)
+            if ($LASTEXITCODE -ne 0) { throw "t3 theme clear failed: $($output -join ' ')" }
+        }
+
+        if (Test-Path -LiteralPath "$($target.Destination).ai-bak")
+        {
+            Move-Item -LiteralPath "$($target.Destination).ai-bak" -Destination $target.Destination -Force
+        }
+        else
+        {
+            Remove-Item -LiteralPath $target.Destination -Force -ErrorAction SilentlyContinue
+        }
+
+        $result.Restored = $true
         return $result
     }
-
-    if (Test-Path -LiteralPath $target.Destination)
+    catch
     {
-        $managedHash = (Get-FileHash -LiteralPath $target.Source -Algorithm SHA256).Hash
-        $destinationHash = (Get-FileHash -LiteralPath $target.Destination -Algorithm SHA256).Hash
-        if ($destinationHash -eq $managedHash)
-        {
-            if (Test-Path -LiteralPath $target.Backup)
-            {
-                Move-Item -LiteralPath $target.Backup -Destination $target.Destination -Force
-                $result.Restored = $true
-            }
-            elseif ($mayRemoveTheme)
-            {
-                Remove-Item -LiteralPath $target.Destination -Force
-                $result.Restored = $true
-            }
-        }
+        $result.Error = $_.Exception.Message
+        return $result
     }
-    if ($state -and $result.Error -eq $null) { Remove-Item -LiteralPath $target.State -Force -ErrorAction SilentlyContinue }
-    return $result
 }
