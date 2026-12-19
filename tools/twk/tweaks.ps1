@@ -1,0 +1,63 @@
+# ==============================================================================
+# TWEAK REGISTRY
+# ==============================================================================
+
+function Get-TwkTweaks
+{
+    return @(
+        [pscustomobject]@{
+            Id='01'; Name='Remove Git GUI & Bash Here from Context Menu'; CanReset=$false
+            Preview=@('Delete HKLM:\...\Directory\shell\git_gui, git_shell (and Background variants)')
+            ResetPreview=@('Not resettable (reinstall Git or restore keys manually).')
+            Apply={ _Apply_RemoveGitContextMenu }; Reset=$null
+        }
+        [pscustomobject]@{
+            Id='02'; Name='Disable Windows Update Auto Reboots'; CanReset=$true
+            Preview=@('Set HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU NoAutoRebootWithLoggedOnUsers=1, AUPowerManagement=0')
+            ResetPreview=@('Remove NoAutoRebootWithLoggedOnUsers and AUPowerManagement from AU policy key')
+            Apply={ _Apply_WindowsUpdateReboots }; Reset={ _Reset_WindowsUpdateReboots }
+        }
+        [pscustomobject]@{
+            Id='03'; Name="Add 'Edit with Neovim' to File Context Menu"; CanReset=$true
+            Preview=@("Create HKLM:\SOFTWARE\Classes\*\shell\EditWithNeovim running: wt.exe nvim ""%1""")
+            ResetPreview=@("Delete HKLM:\SOFTWARE\Classes\*\shell\EditWithNeovim")
+            Apply={ _Apply_EditWithNeovim }; Reset={ _Reset_EditWithNeovim }
+        }
+        [pscustomobject]@{
+            Id='04'; Name="Add 'Open with Opencode' to Folder Context Menu"; CanReset=$true
+            Preview=@("Create OpenWithOpenCode verbs under Directory\shell and Directory\Background\shell (runs: wt.exe -d ... opencode)")
+            ResetPreview=@('Delete OpenWithOpenCode* verbs from Directory\shell and Directory\Background\shell')
+            Apply={ _Apply_OpenWithOpenCode }; Reset={ _Reset_OpenWithOpenCode }
+        }
+        [pscustomobject]@{
+            Id='05'; Name="Add 'Take Ownership' to Context Menu"; CanReset=$true
+            Preview=@("Create Take Ownership verbs for files/folders/drives (HKLM\SOFTWARE\Classes\*\shell\TakeOwnership, Directory\...\TakeOwnership, Drive\...\runas)")
+            ResetPreview=@('Delete Take Ownership verbs from file/folder/drive shell keys')
+            Apply={ _Apply_TakeOwnership }; Reset={ _Reset_TakeOwnership }
+        }
+        [pscustomobject]@{
+            Id='06'; Name="Add 'Windows Firewall' to Context Menu"; CanReset=$true
+            Preview=@("Create Windows Firewall submenu on .exe (HKLM\...\exefile\shell\RegtwkFirewall) with allow/block/remove rule commands")
+            ResetPreview=@('Delete RegtwkFirewall/WinhanceFirewall context menu keys')
+            Apply={ _Apply_WindowsFirewall }; Reset={ _Reset_WindowsFirewall }
+        }
+        [pscustomobject]@{
+            Id='07'; Name='DISM Component Cleanup (ResetBase)'; CanReset=$false
+            Preview=@('Run: DISM /Online /Cleanup-Image /StartComponentCleanup /ResetBase','Note: removes ability to uninstall installed Windows updates')
+            ResetPreview=@('Not resettable.')
+            Apply={ _Apply_CleanupImage }; Reset=$null
+        }
+        [pscustomobject]@{
+            Id='08'; Name='Repair System Image + SFC Scan'; CanReset=$false
+            Preview=@('Run: DISM /Online /Cleanup-Image /RestoreHealth','Then run: sfc /scannow')
+            ResetPreview=@('Not resettable.')
+            Apply={ _Apply_RepairImageAndSfc }; Reset=$null
+        }
+        [pscustomobject]@{
+            Id='09'; Name='Clear Icon Cache'; CanReset=$false
+            Preview=@('Stop explorer, delete IconCache.db and iconcache* in LocalAppData, restart explorer')
+            ResetPreview=@('Not resettable.')
+            Apply={ _Apply_ClearIconCache }; Reset=$null
+        }
+    )
+}

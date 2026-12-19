@@ -457,9 +457,14 @@ function syscheck
     else { Write-Host "  ✗  $bad problem(s), $warn warning(s)" -ForegroundColor Red }
 }
 
+function twk
+{
+    & "$ConfigPath\tools\twk.ps1" @args
+}
+
 function regtwk
 {
-    & "$ConfigPath\tools\regtwk.ps1"
+    twk @args
 }
 
 # ==============================================================================
@@ -1189,3 +1194,4 @@ function massgrave
 {
     Invoke-RestMethod https://get.activated.win | Invoke-Expression
 }
+

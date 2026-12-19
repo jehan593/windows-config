@@ -12,7 +12,7 @@ My personal Windows setup — install everything, reset everything.
   - `wgm` — WireGuard tunnel manager
   - `wpm` — Wireproxy SOCKS5 tunnel manager
   - [`gitget`](tools/gitget.md) — track GitHub repos and install their Windows releases
-  - `regtwk` — quick registry tweaks via fzf
+  - `twk` — Windows tweaks via fzf (preview + confirm; `twk -r` resets resettable ones)
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile
 - **Registry tweaks** — declared in `registry/registry.json`, applied/reverted automatically
