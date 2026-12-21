@@ -131,6 +131,14 @@
     {
       "path": "SOFTWARE\\Policies\\Google\\Chrome",
       "values": [
+        { "name": "AIModeSettings", "type": "DWord", "value": 1 },
+        { "name": "AutofillGenAiSettings", "type": "DWord", "value": 2 },
+        { "name": "GeminiSettings", "type": "DWord", "value": 1 },
+        { "name": "GeminiActOnWebSettings", "type": "DWord", "value": 1 },
+        { "name": "GeminiSparkSettings", "type": "DWord", "value": 1 },
+        { "name": "ThirdPartyAiChatSettings", "type": "DWord", "value": 1 },
+        { "name": "GenAILocalFoundationalModelSettings", "type": "DWord", "value": 1 },
+        { "name": "SearchContentSharingSettings", "type": "DWord", "value": 1 },
         { "name": "FeedbackSurveysEnabled", "type": "DWord", "value": 0 },
         { "name": "UserFeedbackAllowed", "type": "DWord", "value": 0 },
         { "name": "SafeBrowsingSurveysEnabled", "type": "DWord", "value": 0 },
