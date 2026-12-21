@@ -3,6 +3,9 @@
     {
       "path": "SOFTWARE\\Policies\\BraveSoftware\\Brave",
       "values": [
+        { "name": "GenAILocalFoundationalModelSettings", "type": "DWord", "value": 1 },
+        { "name": "DevToolsGenAiSettings", "type": "DWord", "value": 2 },
+        { "name": "DefaultBrowserSettingEnabled", "type": "DWord", "value": 0 },
         { "name": "BraveRewardsDisabled", "type": "DWord", "value": 1 },
         { "name": "BraveWalletDisabled", "type": "DWord", "value": 1 },
         { "name": "BraveVPNDisabled", "type": "DWord", "value": 1 },
@@ -47,6 +50,9 @@
     {
       "path": "SOFTWARE\\Policies\\Mozilla\\Firefox",
       "values": [
+        { "name": "VisualSearchEnabled", "type": "DWord", "value": 0 },
+        { "name": "IPProtectionAvailable", "type": "DWord", "value": 0 },
+        { "name": "DontCheckDefaultBrowser", "type": "DWord", "value": 1 },
         { "name": "DisableTelemetry", "type": "DWord", "value": 1 },
         { "name": "DisableFeedbackCommands", "type": "DWord", "value": 1 },
         { "name": "ManualAppUpdateOnly", "type": "DWord", "value": 1 },
@@ -132,6 +138,13 @@
       "path": "SOFTWARE\\Policies\\Google\\Chrome",
       "values": [
         { "name": "AIModeSettings", "type": "DWord", "value": 1 },
+        { "name": "CreateThemesSettings", "type": "DWord", "value": 2 },
+        { "name": "HelpMeWriteSettings", "type": "DWord", "value": 2 },
+        { "name": "TabCompareSettings", "type": "DWord", "value": 2 },
+        { "name": "DevToolsGenAiSettings", "type": "DWord", "value": 2 },
+        { "name": "ChromeSuggestionsSettings", "type": "DWord", "value": 1 },
+        { "name": "TryOnYouSettings", "type": "DWord", "value": 2 },
+        { "name": "DefaultBrowserSettingEnabled", "type": "DWord", "value": 0 },
         { "name": "AutofillGenAiSettings", "type": "DWord", "value": 2 },
         { "name": "GeminiSettings", "type": "DWord", "value": 1 },
         { "name": "GeminiActOnWebSettings", "type": "DWord", "value": 1 },
