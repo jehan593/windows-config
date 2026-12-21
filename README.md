@@ -13,6 +13,7 @@ My personal Windows setup — install everything, reset everything.
   - `wpm` — Wireproxy SOCKS5 tunnel manager
   - [`gitget`](tools/gitget.md) — track GitHub repos and install their Windows releases
   - `twk` — Windows tweaks via fzf (preview + confirm; `twk -r` resets resettable ones)
+    - Select 10 to repair a missing or broken Codex CLI symlink after a WinGet update.
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile
 - **Registry tweaks** — declared in `registry/registry.json`, applied/reverted automatically

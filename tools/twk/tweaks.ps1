@@ -59,5 +59,14 @@ function Get-TwkTweaks
             ResetPreview=@('Not resettable.')
             Apply={ _Apply_ClearIconCache }; Reset=$null
         }
+        [pscustomobject]@{
+            Id='10'; Name='Repair Codex CLI command (WinGet)'; CanReset=$false
+            Preview=@(
+                "Repair a missing or broken $env:LOCALAPPDATA\Microsoft\WinGet\Links\codex.exe symlink"
+                'Target the Codex executable in WinGet\Packages\OpenAI.Codex_* for this user. Keep working links and regular files.'
+            )
+            ResetPreview=@('Not resettable.')
+            Apply={ Repair-CodexWinGetLink }; Reset=$null
+        }
     )
 }

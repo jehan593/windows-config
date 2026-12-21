@@ -22,6 +22,22 @@ function _Show-Preview([object[]]$Items, [switch]$IsReset)
     Write-Host ""
 }
 
+function Repair-CodexWinGetLink
+{
+    $root = "$env:LOCALAPPDATA\Microsoft\WinGet"
+    $link = "$root\Links\codex.exe"
+    if ([System.IO.File]::Exists($link) -or [System.IO.Directory]::Exists($link)) { Write-Host "Keeping existing $link."; return }
+
+    $targets = @(Get-ChildItem "$root\Packages\OpenAI.Codex_*\codex*.exe" -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^codex(?:-(?:x86_64|aarch64)-pc-windows-msvc)?\.exe$' })
+    if ($targets.Count -ne 1) { Write-Warning "Expected one WinGet Codex executable, found $($targets.Count)."; return }
+
+    gsudo {
+        param($path, $target)
+        New-Item -ItemType SymbolicLink -Path $path -Target $target -Force
+    } -args $link, $targets[0].FullName
+}
+
 function _Apply_RemoveGitContextMenu
 {
     $paths = @(
