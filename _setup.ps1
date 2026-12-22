@@ -282,6 +282,7 @@ foreach ($result in (Set-Settings)) {
     else { Write-Host "Already set: $($result.Name)" -ForegroundColor Green }
 }
 
+Set-FdmPrivacy
 $t3ThemeResult = Set-T3Theme
 if (-not $t3ThemeResult.Success) { Write-Host "$($t3ThemeResult.Name): $($t3ThemeResult.Error)" -ForegroundColor Red }
 elseif ($t3ThemeResult.Changed) { Write-Host "Set $($t3ThemeResult.Name): $($t3ThemeResult.Path)" -ForegroundColor Green }

@@ -386,3 +386,38 @@ function _Apply_ClearIconCache
         Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red
     }
 }
+function Set-FdmFirewall {
+    param([switch]$Restore)
+
+    $paths = @(
+        "$env:LOCALAPPDATA\Programs\Softdeluxe\Free Download Manager\fdm.exe"
+        "$env:ProgramFiles\Free Download Manager\fdm.exe"
+        "${env:ProgramFiles(x86)}\Free Download Manager\fdm.exe"
+        (Get-Process fdm -ErrorAction SilentlyContinue).Path
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique
+    if (!$Restore -and !$paths) { Write-Warning 'FDM not found. Start FDM and retry.'; return }
+
+    gsudo {
+        param($restoreRules, $programs)
+        $ErrorActionPreference = 'Stop'
+        $group = 'twk-FDM-Loopback'
+        $rules = Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue
+        if ($restoreRules) {
+            if ($rules) { $rules | Remove-NetFirewallRule }
+            return
+        }
+        # Exclude 127.0.0.0/8 and ::1 from the blocks. Explicit blocks override allows.
+        $remote = @('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
+        foreach ($exe in $programs) {
+            foreach ($direction in 'Inbound','Outbound') {
+                $label = "twk FDM $direction - $exe"
+                $existing = $rules | Where-Object DisplayName -eq $label
+                if ($existing) {
+                    $existing | Set-NetFirewallRule -Enabled True -Action Block -Profile Any -Direction $direction -Program $exe -RemoteAddress $remote
+                } else {
+                    New-NetFirewallRule -Group $group -DisplayName $label -Direction $direction -Action Block -Profile Any -Program $exe -RemoteAddress $remote | Out-Null
+                }
+            }
+        }
+    } -args $Restore.IsPresent, @($paths)
+}

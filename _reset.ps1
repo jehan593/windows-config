@@ -91,6 +91,7 @@ foreach ($result in (Restore-Settings)) {
     else { Write-Host "No backup, left as is: $($result.Path)" -ForegroundColor Gray }
 }
 
+Set-FdmPrivacy -Restore
 $t3ThemeResult = Restore-T3Theme
 if ($t3ThemeResult.Error) { Write-Host "Failed to restore $($t3ThemeResult.Name): $($t3ThemeResult.Error)" -ForegroundColor Red }
 elseif ($t3ThemeResult.Restored) { Write-Host "Restored $($t3ThemeResult.Name): $($t3ThemeResult.Path)" -ForegroundColor Green }

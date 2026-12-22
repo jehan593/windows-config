@@ -68,5 +68,15 @@ function Get-TwkTweaks
             ResetPreview=@('Not resettable.')
             Apply={ Repair-CodexWinGetLink }; Reset=$null
         }
+        [pscustomobject]@{
+            Id='11'; Name='Restrict FDM to local proxies (Windows Firewall)'; CanReset=$true
+            Preview=@(
+                'Block inbound and outbound non-loopback IPv4 and IPv6 for fdm.exe on all profiles.'
+                'Requires a local proxy for downloads. All loopback ports remain accessible.'
+                'Direct downloads, remote proxies and some torrent features may stop working. System DNS and helper apps are outside these rules.'
+            )
+            ResetPreview=@('Remove only the twk FDM firewall rules. Direct connections may resume.')
+            Apply={ Set-FdmFirewall }; Reset={ Set-FdmFirewall -Restore }
+        }
     )
 }
