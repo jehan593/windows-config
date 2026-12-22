@@ -11,6 +11,24 @@ function Get-MergeTargets
 {
     return @(
         [pscustomobject]@{
+            Name     = 'WinGet'
+            Path     = "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\settings.json"
+            Format   = 'json'
+            Settings = [ordered]@{
+                'telemetry' = [ordered]@{ 'disable' = $true }
+            }
+        }
+        [pscustomobject]@{
+            Name     = 'VS Code'
+            Path     = "$env:APPDATA\Code\User\settings.json"
+            Format   = 'json'
+            Settings = [ordered]@{
+                'workbench.enableExperiments'       = $false
+                'update.showReleaseNotes'           = $false
+                'extensions.ignoreRecommendations' = $true
+            }
+        }
+        [pscustomobject]@{
             Name     = 'Codex'
             Path     = "$HOME\.codex\config.toml"
             Format   = 'toml'

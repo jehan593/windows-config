@@ -1,6 +1,37 @@
 {
   "HKLM": [
     {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
+      "values": [
+        { "name": "DisabledByGroupPolicy", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+      "values": [
+        { "name": "DoNotShowFeedbackNotifications", "type": "DWord", "value": 1 },
+        { "name": "AllowTelemetry", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+      "values": [
+        { "name": "EnableDynamicContentInWSB", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+      "values": [
+        { "name": "AllowOnlineTips", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+      "values": [
+        { "name": "AllowCrossDeviceClipboard", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
       "path": "SOFTWARE\\Policies\\BraveSoftware\\Brave",
       "values": [
         { "name": "GenAILocalFoundationalModelSettings", "type": "DWord", "value": 1 },
@@ -54,6 +85,7 @@
         { "name": "VisualSearchEnabled", "type": "DWord", "value": 0 },
         { "name": "IPProtectionAvailable", "type": "DWord", "value": 0 },
         { "name": "DontCheckDefaultBrowser", "type": "DWord", "value": 1 },
+        { "name": "DisableDefaultBrowserAgent", "type": "DWord", "value": 1 },
         { "name": "DisableTelemetry", "type": "DWord", "value": 1 },
         { "name": "DisableFeedbackCommands", "type": "DWord", "value": 1 },
         { "name": "ManualAppUpdateOnly", "type": "DWord", "value": 1 },
@@ -198,7 +230,21 @@
     {
       "path": "Environment",
       "values": [
+        { "name": "POWERSHELL_TELEMETRY_OPTOUT", "type": "String", "value": "1" },
+        { "name": "DOTNET_CLI_TELEMETRY_OPTOUT", "type": "String", "value": "1" },
         { "name": "T3CODE_TELEMETRY_ENABLED", "type": "String", "value": "false" }
+      ]
+    },
+    {
+      "path": "Software\\Policies\\Microsoft\\office\\common\\clienttelemetry",
+      "values": [
+        { "name": "sendtelemetry", "type": "DWord", "value": 3 }
+      ]
+    },
+    {
+      "path": "Software\\Policies\\Microsoft\\office\\16.0\\common\\feedback",
+      "values": [
+        { "name": "enabled", "type": "DWord", "value": 0 }
       ]
     },
     {
@@ -216,8 +262,18 @@
       ]
     },
     {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+      "values": [
+        { "name": "ShowRecent", "type": "DWord", "value": 0 },
+        { "name": "ShowFrequent", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
       "values": [
+        { "name": "ShowSyncProviderNotifications", "type": "DWord", "value": 0 },
+        { "name": "Start_TrackDocs", "type": "DWord", "value": 0 },
+        { "name": "Start_TrackProgs", "type": "DWord", "value": 0 },
         { "name": "ShowTaskViewButton", "type": "DWord", "value": 0 },
         { "name": "TaskbarAl", "type": "DWord", "value": 0 }
       ]
