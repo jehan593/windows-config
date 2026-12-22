@@ -618,34 +618,3 @@ function Restore-T3Theme
         return $result
     }
 }
-function Set-FdmPrivacy {
-    param([switch]$Restore)
-
-    $db = "$env:LOCALAPPDATA\Softdeluxe\Free Download Manager\db.sqlite"
-    $backup = "$db.twk-backup"
-    if (!(Test-Path -LiteralPath $db) -or ($Restore -and !(Test-Path -LiteralPath $backup))) { return }
-    if (Get-Process fdm -ErrorAction SilentlyContinue) {
-        Write-Warning 'Exit FDM from the system tray and rerun to update its BitTorrent settings.'
-        return
-    }
-    $sqlite = (Get-Command sqlite3.exe -ErrorAction SilentlyContinue).Source
-    if (!$sqlite) { $sqlite = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\sqlite3.exe" }
-    if (!(Test-Path -LiteralPath $sqlite)) { Write-Warning 'FDM settings skipped. SQLite CLI unavailable.'; return }
-
-    $keys = "'BtEnableDht','BtEnablePex','BtEnableLsd','BtEnablePortForwarding','BtEnableUtp','BtEnableTrackerList'"
-    $sql = "ATTACH DATABASE '$($backup.Replace("'","''"))' AS original; BEGIN IMMEDIATE;"
-    if ($Restore) {
-        $sql += "DELETE FROM main.Settings WHERE Name IN ($keys);
-                 INSERT INTO main.Settings(Name,Value) SELECT Name,Value FROM original.Saved WHERE Name IN ($keys);"
-    } else {
-        # Snapshot only the six preferences, including which ones were absent.
-        $sql += "CREATE TABLE IF NOT EXISTS original.Saved AS SELECT Name,Value FROM main.Settings WHERE Name IN ($keys);"
-        foreach ($key in $keys.Split(',')) {
-            $sql += "INSERT OR REPLACE INTO main.Settings(Name,Value) VALUES ($key,'0');"
-        }
-    }
-    & $sqlite -batch -bail $db "$sql COMMIT;"
-    if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not update FDM preferences.'; return }
-    if ($Restore) { Remove-Item -LiteralPath $backup }
-    Write-Host 'Updated FDM BitTorrent preferences.' -ForegroundColor Green
-}

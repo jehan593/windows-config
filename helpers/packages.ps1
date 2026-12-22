@@ -9,8 +9,6 @@ function Get-WingetApps
         "WireGuard.WireGuard", "ViRb3.wgcf", "gerardog.gsudo",
         "jurplel.qView", "mpv.net", "Neovim.Neovim", "OliverBetz.ExifTool",
         "Microsoft.WindowsTerminal", "BurntSushi.ripgrep.MSVC"
-        if ((Test-Path "$env:LOCALAPPDATA\Softdeluxe\Free Download Manager\db.sqlite") -and
-            -not (Get-Command sqlite3.exe -ErrorAction SilentlyContinue)) { "SQLite.SQLite" }
     )
 }
 
