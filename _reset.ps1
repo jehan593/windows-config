@@ -242,21 +242,7 @@ $wgmConfDir = "$env:LOCALAPPDATA\windows-config-files\wgm\configs"
 $wgmDir     = "$env:LOCALAPPDATA\windows-config-files\wgm"
 $wgmBackup  = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup\wgm"
 
-if (Get-Command wg -ErrorAction SilentlyContinue) {
-    $activeTunnel = Get-WgmActiveTunnel
-    if ($activeTunnel) {
-        Write-Host "Active tunnel detected: $activeTunnel. Terminating..." -ForegroundColor Gray
-        if (-not (Disconnect-WgmTunnel -TunnelName $activeTunnel)) {
-            Write-Host "Warning: Failed to cleanly disconnect tunnel. Proceeding with caution." -ForegroundColor Yellow
-        } else {
-            Write-Host "Disconnected tunnel: $activeTunnel" -ForegroundColor Green
-        }
-    } else {
-        Write-Host "No active WireGuard tunnels detected (Skipped)" -ForegroundColor Gray
-    }
-} else {
-    Write-Host "WireGuard CLI (wg) not detected (Skipped)" -ForegroundColor Gray
-}
+$wgmCleanupOk = Remove-WgmTunnelServices -ConfigsDir $wgmConfDir
 
 $wgmConfFiles = if (Test-Path $wgmConfDir) { Get-ChildItem -Path $wgmConfDir -Filter "*.conf" -File -ErrorAction SilentlyContinue } else { $null }
 if ($wgmConfFiles) {
@@ -270,7 +256,9 @@ if ($wgmConfFiles) {
     Write-Host "No WireGuard profile configs to back up (Skipped)" -ForegroundColor Gray
 }
 
-if (Test-Path $wgmDir) {
+if (-not $wgmCleanupOk) {
+    Write-Warning "Keeping local WGM data because service cleanup failed."
+} elseif (Test-Path $wgmDir) {
     try {
         Remove-Item $wgmDir -Recurse -Force -ErrorAction Stop
         Write-Host "Removed local WGM data" -ForegroundColor Green

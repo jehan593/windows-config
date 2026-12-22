@@ -201,18 +201,10 @@ function _WgRemove
     if (-not $selected) { Write-Host "Cancelled." -ForegroundColor Yellow; return }
 
     $target = "$configsDir\$selected.conf"
-    if (Test-Path $target) {
-        
-        $active = Get-WgmActiveTunnel 
-        if ($active -eq $selected) {
-            Write-Host "'$selected' is currently active. Disconnecting first..." -ForegroundColor Yellow
-            
-            if (-not (Disconnect-WgmTunnel -TunnelName $active -UseGsudo)) {
-                Write-Host "Disconnect failed - nothing removed." -ForegroundColor Red
-                return
-            }
-            
-            Write-Host "Disconnected." -ForegroundColor Green
+    if (Test-Path -LiteralPath $target) {
+        if (-not (Remove-WgmTunnelServices -ConfigsDir $configsDir -ProfileName $selected -UseGsudo)) {
+            Write-Host "Profile kept because service cleanup failed." -ForegroundColor Red
+            return
         }
 
         $userDocs = [Environment]::GetFolderPath("MyDocuments")
@@ -221,7 +213,7 @@ function _WgRemove
         
         if (Backup-Configs -SourcePath $target -BackupDir $backupRoot) {
             try {
-                Remove-Item $target -Force -ErrorAction Stop
+                Remove-Item -LiteralPath $target -Force -ErrorAction Stop
                 Write-Host "Removed profile: '$selected'." -ForegroundColor Green
                 Write-Host "Backup saved to: $backupFile" -ForegroundColor Green
             } catch {
