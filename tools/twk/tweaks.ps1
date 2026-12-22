@@ -88,5 +88,23 @@ function Get-TwkTweaks
             ResetPreview=@('Remove only the twk Open Video Downloader firewall rules. Direct connections may resume.')
             Apply={ Set-OvdFirewall }; Reset={ Set-OvdFirewall -Restore }
         }
+        [pscustomobject]@{
+            Id='13'; Name='Restrict Firefox to local proxies (Windows Firewall)'; CanReset=$true
+            Preview=@(
+                'Block inbound and outbound non-loopback IPv4 and IPv6 for standard Mozilla Firefox installations across all profiles. Tor Browser is excluded.'
+                'Direct internet and LAN access will stop. All local ports remain accessible. System DNS and proxy settings stay unchanged.'
+            )
+            ResetPreview=@('Remove only the twk Firefox firewall rules. Direct connections may resume.')
+            Apply={ Set-BrowserFirewall Firefox }; Reset={ Set-BrowserFirewall Firefox -Restore }
+        }
+        [pscustomobject]@{
+            Id='14'; Name='Restrict Mullvad Browser to local proxies (Windows Firewall)'; CanReset=$true
+            Preview=@(
+                'Block inbound and outbound non-loopback IPv4 and IPv6 for standard Mullvad Browser Release installations across all profiles.'
+                'Direct internet and LAN access will stop. All local ports remain accessible. System DNS and proxy settings stay unchanged.'
+            )
+            ResetPreview=@('Remove only the twk Mullvad Browser firewall rules. Direct connections may resume.')
+            Apply={ Set-BrowserFirewall MullvadBrowser }; Reset={ Set-BrowserFirewall MullvadBrowser -Restore }
+        }
     )
 }

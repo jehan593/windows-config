@@ -418,8 +418,26 @@ function Set-OvdFirewall {
     Set-LoopbackFirewall -App OVD -Programs (@($paths) + $helpers) -Restore:$Restore
 }
 
+function Set-BrowserFirewall {
+    param([ValidateSet('Firefox','MullvadBrowser')][string]$App, [switch]$Restore)
+
+    # Tor Browser also uses firefox.exe. Only target known browser install paths.
+    $paths = @(
+        if ($App -eq 'Firefox') {
+            "$env:ProgramFiles\Mozilla Firefox\firefox.exe"
+            "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe"
+            "$env:LOCALAPPDATA\Mozilla Firefox\firefox.exe"
+        } else {
+            "$env:LOCALAPPDATA\Mullvad\MullvadBrowser\Release\mullvadbrowser.exe"
+            "$env:ProgramFiles\Mullvad\MullvadBrowser\Release\mullvadbrowser.exe"
+        }
+    ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Sort-Object -Unique
+    if (!$Restore -and !$paths) { Write-Warning "$App not found in standard install locations."; return }
+    Set-LoopbackFirewall -App $App -Programs $paths -Restore:$Restore
+}
+
 function Set-LoopbackFirewall {
-    param([ValidateSet('FDM','OVD')][string]$App, [string[]]$Programs, [switch]$Restore)
+    param([ValidateSet('FDM','OVD','Firefox','MullvadBrowser')][string]$App, [string[]]$Programs, [switch]$Restore)
 
     gsudo {
         param($app, $restoreRules, $programs)
