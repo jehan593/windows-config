@@ -78,5 +78,15 @@ function Get-TwkTweaks
             ResetPreview=@('Remove only the twk FDM firewall rules. Direct connections may resume.')
             Apply={ Set-FdmFirewall }; Reset={ Set-FdmFirewall -Restore }
         }
+        [pscustomobject]@{
+            Id='12'; Name='Restrict Open Video Downloader to local proxies (Windows Firewall)'; CanReset=$true
+            Preview=@(
+                'Block non-loopback IPv4 and IPv6 in both directions for Open Video Downloader and its bundled yt-dlp, ffmpeg, ffprobe and deno on all profiles.'
+                'All loopback ports remain accessible. Configure a local socks5h:// proxy separately. Thumbnails and updates may fail.'
+                'System DNS, WebView2 and tools outside the bundled paths are outside these rules.'
+            )
+            ResetPreview=@('Remove only the twk Open Video Downloader firewall rules. Direct connections may resume.')
+            Apply={ Set-OvdFirewall }; Reset={ Set-OvdFirewall -Restore }
+        }
     )
 }

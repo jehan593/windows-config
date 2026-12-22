@@ -397,20 +397,49 @@ function Set-FdmFirewall {
     ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique
     if (!$Restore -and !$paths) { Write-Warning 'FDM not found. Start FDM and retry.'; return }
 
+    Set-LoopbackFirewall -App FDM -Programs $paths -Restore:$Restore
+}
+
+function Set-OvdFirewall {
+    param([switch]$Restore)
+
+    $paths = @(
+        "$env:LOCALAPPDATA\Open Video Downloader\open-video-downloader.exe"
+        "$env:ProgramFiles\Open Video Downloader\open-video-downloader.exe"
+        (Get-Process open-video-downloader -ErrorAction SilentlyContinue).Path
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique
+    if (!$Restore -and !$paths) { Write-Warning 'Open Video Downloader not found. Start it and retry.'; return }
+
+    # Include bundled tools even before the app downloads them on first launch.
+    $bin = "$env:APPDATA\com.jelleglebbeek.youtube-dl-gui\bin"
+    $helpers = foreach ($file in 'yt-dlp.exe','ffmpeg.exe','ffprobe.exe','deno.exe') {
+        Join-Path $bin $file
+    }
+    Set-LoopbackFirewall -App OVD -Programs (@($paths) + $helpers) -Restore:$Restore
+}
+
+function Set-LoopbackFirewall {
+    param([ValidateSet('FDM','OVD')][string]$App, [string[]]$Programs, [switch]$Restore)
+
     gsudo {
-        param($restoreRules, $programs)
+        param($app, $restoreRules, $programs)
         $ErrorActionPreference = 'Stop'
-        $group = 'twk-FDM-Loopback'
-        $rules = Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue
+        $group = "twk-$app-Loopback"
+        $rules = Get-NetFirewallRule | Where-Object Group -eq $group
         if ($restoreRules) {
-            if ($rules) { $rules | Remove-NetFirewallRule }
+            if ($rules) {
+                $rules | Remove-NetFirewallRule
+                Write-Host "Removed the twk $app firewall rules." -ForegroundColor Green
+            } else {
+                Write-Host "No twk $app firewall rules to remove." -ForegroundColor Gray
+            }
             return
         }
         # Exclude 127.0.0.0/8 and ::1 from the blocks. Explicit blocks override allows.
         $remote = @('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
         foreach ($exe in $programs) {
             foreach ($direction in 'Inbound','Outbound') {
-                $label = "twk FDM $direction - $exe"
+                $label = "twk $app $direction - $exe"
                 $existing = $rules | Where-Object DisplayName -eq $label
                 if ($existing) {
                     $existing | Set-NetFirewallRule -Enabled True -Action Block -Profile Any -Direction $direction -Program $exe -RemoteAddress $remote
@@ -419,5 +448,6 @@ function Set-FdmFirewall {
                 }
             }
         }
-    } -args $Restore.IsPresent, @($paths)
+        Write-Host "Applied $app firewall rules. Direct inbound and outbound connections are blocked outside loopback." -ForegroundColor Green
+    } -args $App, $Restore.IsPresent, @($Programs)
 }
