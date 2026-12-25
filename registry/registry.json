@@ -209,6 +209,18 @@
   ],
   "HKCU": [
     {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.StartupApp",
+      "values": [
+        { "name": "Enabled", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers",
+      "values": [
+        { "name": "DisableAutoplay", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
       "path": "Control Panel\\Desktop",
       "values": [
         { "name": "MenuShowDelay", "type": "String", "value": "100", "default": "400" }
