@@ -274,6 +274,8 @@ foreach ($hive in $RegistryHives) {
     }
 }
 
+Set-MpPreference -SubmitSamplesConsent 2
+
 Write-Host "`n> Applying Config Merges" -ForegroundColor Blue
 
 foreach ($result in (Set-Settings)) {
