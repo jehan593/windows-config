@@ -351,41 +351,20 @@ foreach ($entry in (Get-RepoList)) {
 # ==============================================================================
 # 5.5. WALLPAPER SLIDESHOW
 # ==============================================================================
-Write-Host "`n>Wallpaper Slideshow" -ForegroundColor Blue
+Write-Host "`n> Wallpaper Slideshow" -ForegroundColor Blue
 
-try
-{
-    $wallpaperDir = Join-Path $env:USERPROFILE "Pictures\my-wallpapers"
-    if (-not (Test-Path $wallpaperDir)) {
-        Write-Host "Wallpaper directory not found: $wallpaperDir" -ForegroundColor Yellow
-        Write-Host "  Clone https://github.com/jehan593/my-wallpapers to $wallpaperDir first, or set slideshow manually in Settings > Personalization > Background" -ForegroundColor Yellow
-    }
-    else {
-        $images = Get-ChildItem $wallpaperDir -File | Where-Object { $_.Extension -in @('.jpg','.jpeg','.png','.bmp') }
-        if ($images.Count -eq 0) {
-            Write-Host "No images found in $wallpaperDir" -ForegroundColor Yellow
-        }
-        else {
-            # SlideshowSettings REG_BINARY: enabled + change period(ms) + random order + folder path (WCHAR, null-terminated)
-            $pathBytes = [System.Text.Encoding]::Unicode.GetBytes($wallpaperDir + [char]0)
-            $header = [byte[]](
-                0x01, 0x00, 0x00, 0x00,  # dwSlideshowOptions = 1 (enabled)
-                0xC0, 0x27, 0x09, 0x00,  # dwChangePeriod = 600000 ms (10 minutes), little-endian
-                0x00, 0x00, 0x00, 0x00   # dwRandomOrder = 0 (off)
-            )
-            Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "SlideshowSettings" -Value ($header + $pathBytes) -Type Binary
+try {
+    $wallpaperDir = Join-Path $HOME 'Pictures\my-wallpapers'
+    $images = Get-ChildItem -LiteralPath $wallpaperDir -File -ErrorAction Stop |
+        Where-Object { $_.Extension -in '.jpg', '.jpeg', '.png', '.bmp' }
+    if (-not $images) { throw "No images found in $wallpaperDir" }
 
-            # Apply system parameter changes immediately
-            & rundll32.exe user32.dll,UpdatePerUserSystemParameters
-
-            Write-Host "Wallpaper slideshow configured: $wallpaperDir ($($images.Count) images, 10 min interval)" -ForegroundColor Green
-        }
-    }
+    Add-Type -Path "$ConfigPath\helpers\WallpaperSlideshow.cs" -ErrorAction Stop
+    [WallpaperSlideshow]::SetFolder($wallpaperDir, 600000)
+    Write-Host "Wallpaper slideshow configured: $wallpaperDir (10 min interval)" -ForegroundColor Green
 }
-catch
-{
-    Write-Host "Failed to configure wallpaper slideshow: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "  Set slideshow manually: Settings > Personalization > Background > Slideshow > Browse > $wallpaperDir" -ForegroundColor Yellow
+catch {
+    Write-Warning "Failed to configure wallpaper slideshow: $($_.Exception.Message)"
 }
 
 # ==============================================================================
