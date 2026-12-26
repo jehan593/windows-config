@@ -223,7 +223,24 @@
     {
       "path": "Control Panel\\Desktop",
       "values": [
-        { "name": "MenuShowDelay", "type": "String", "value": "100", "default": "400" }
+        { "name": "MenuShowDelay", "type": "String", "value": "100", "default": "400" },
+        { "name": "AutoColorization", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
+      "values": [
+        { "name": "AccentColorMenu", "type": "DWord", "value": "0xFFC1A181" },
+        { "name": "StartColorMenu", "type": "DWord", "value": "0xFF7F6046" },
+        { "name": "AccentPalette", "type": "Binary", "value": "CAE7ED00A9C7D4006F8FAA005A7A990046607F002D405D00101A370088179800" }
+      ]
+    },
+    {
+      "path": "Software\\Microsoft\\Windows\\DWM",
+      "values": [
+        { "name": "AccentColor", "type": "DWord", "value": "0xFFC1A181" },
+        { "name": "ColorizationColor", "type": "DWord", "value": "0xC481A1C1" },
+        { "name": "ColorizationAfterglow", "type": "DWord", "value": "0xC481A1C1" }
       ]
     },
     {

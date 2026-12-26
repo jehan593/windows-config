@@ -12,6 +12,7 @@ function ConvertTo-RegistryTypedValue
     switch ($Type)
     {
         'DWord'  { return 'DWord', ([int]$RawValue) }
+        'Binary' { return 'Binary', ([Convert]::FromHexString($RawValue)) }
         'String' { return 'String', ([string]$RawValue) }
         'Json'   { return 'String', ($RawValue | ConvertTo-Json -Compress -Depth 10) }
         Default  { throw "Unknown registry value type '$Type' for entry '$EntryName'" }
