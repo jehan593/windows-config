@@ -394,6 +394,12 @@
       ]
     },
     {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDa",
+      "values": [
+        { "name": "SystemSettings_DesktopTaskbar_Da", "type": "String", "value": "0" }
+      ]
+    },
+    {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
       "values": [
         { "name": "LaunchTo", "type": "DWord", "value": 1, "default": 2 },

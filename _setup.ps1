@@ -309,6 +309,10 @@ foreach ($hive in $RegistryHives) {
     }
 }
 
+if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced').TaskbarDa -ne 0) {
+    Write-Warning 'Windows did not confirm Widgets is off. Check Settings > Personalization > Taskbar.'
+}
+
 Set-SettingsHomeVisibility
 
 Set-MpPreference -SubmitSamplesConsent 2
