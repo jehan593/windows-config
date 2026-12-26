@@ -1,6 +1,21 @@
 @echo off
 setlocal enabledelayedexpansion
 
+if not exist "%~dp0_setup.ps1" (
+    echo Error: _setup.ps1 not found
+    pause
+    exit /b 1
+)
+
+:: Elevate only the UAC change. Both WinGet phases stay in the original session.
+echo Setting UAC to Never notify...
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0helpers\set-uac.ps1"
+if errorlevel 1 (
+    echo UAC configuration failed or was cancelled. Setup stopped.
+    pause
+    exit /b 1
+)
+
 :: ----------------------------------------
 :: Locate PowerShell 7
 :: ----------------------------------------
@@ -24,15 +39,6 @@ if not defined PWSH (
         pause
         exit /b 1
     )
-)
-
-:: ----------------------------------------
-:: Validate setup script exists
-:: ----------------------------------------
-if not exist "%~dp0_setup.ps1" (
-    echo Error: _setup.ps1 not found
-    pause
-    exit /b 1
 )
 
 :: ----------------------------------------

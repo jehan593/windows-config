@@ -23,13 +23,6 @@ $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIde
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
 
-# Apply the Never notify slider setting on the first elevated pass.
-if ($isAdmin) {
-    $uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
-    Set-ItemProperty -Path $uacKey -Name ConsentPromptBehaviorAdmin -Type DWord -Value 0
-    Set-ItemProperty -Path $uacKey -Name PromptOnSecureDesktop -Type DWord -Value 0
-}
-
 if (-not $WingetDone)
 {
     Write-Host "`n>Winget Packages" -ForegroundColor Blue
