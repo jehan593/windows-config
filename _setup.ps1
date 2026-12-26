@@ -387,6 +387,14 @@ catch {
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-lock-screen.ps1" "$wallpaperDir\lock_screen"
 if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to set lock screen picture." }
 
+try {
+    $picture = & "$ConfigPath\helpers\set-account-picture.ps1" "$wallpaperDir\win7-account-pictures"
+    Write-Host "Account picture: $picture" -ForegroundColor Green
+}
+catch {
+    Write-Warning "Failed to set account picture: $($_.Exception.Message)"
+}
+
 # ==============================================================================
 # 6. TOOLS & SCRIPTS
 # ==============================================================================
