@@ -312,6 +312,9 @@ foreach ($hive in $RegistryHives) {
     foreach ($entry in $entries) {
         $regPath = "${hive}:\$($entry.path)"
         Set-RegistryValues -RegPath $regPath -Values $entry.values
+        if ($entry.path -like '*\ConsentStore\appDiagnostics') {
+            New-ItemProperty -Path $regPath -Name LastSetTime -PropertyType QWord -Value ([DateTime]::UtcNow.ToFileTimeUtc()) -Force | Out-Null
+        }
     }
 }
 
@@ -321,6 +324,8 @@ Set-RegistryValues -RegPath 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Wi
 )
 
 Set-SettingsHomeVisibility
+Set-Service -Name DiagTrack -StartupType Disabled
+Stop-Service -Name DiagTrack
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1"
 
 Set-MpPreference -SubmitSamplesConsent 2
@@ -502,6 +507,10 @@ try
         $settings | Add-Member -NotePropertyName "defaultProfile" -NotePropertyValue $pwsh7Guid -Force
     }
 
+    $azure = 'Windows.Terminal.Azure'
+    $sources = @($settings.disabledProfileSources | Where-Object { $_ -and $_ -ne $azure }) + $azure
+    $settings | Add-Member -NotePropertyName disabledProfileSources -NotePropertyValue $sources -Force
+    $settings.profiles.list = @($settings.profiles.list | Where-Object { $_.source -ne $azure })
     $settings | ConvertTo-Json -Depth 20 | Set-Content $wtSettingsPath -Encoding UTF8 -ErrorAction Stop
     Write-Host "Windows Terminal settings updated" -ForegroundColor Green
 }
