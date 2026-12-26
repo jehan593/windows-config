@@ -119,24 +119,28 @@ $removeCapabilities = @(
     'Media.WindowsMediaPlayer'
     'Microsoft.Windows.PowerShell.ISE'
 )
-try {
-    foreach ($capability in (Get-WindowsCapability -Online -ErrorAction Stop)) {
-        if ($capability.State -ne 'Installed') { continue }
-        # Hello.Face can include a build number before the capability version.
-        $id = ($capability.Name -split '~', 2)[0] -replace '^Hello\.Face\.\d+$', 'Hello.Face'
-        if ($id -notin $removeCapabilities) { continue }
-        try {
-            $result = Remove-WindowsCapability -Online -Name $capability.Name -ErrorAction Stop
-            Write-Host "Removed: $($capability.Name)" -ForegroundColor Green
-            if ($result.RestartNeeded) { Write-Warning "Restart required for $id" }
-        }
-        catch {
-            Write-Warning "Failed to remove $id - $($_.Exception.Message)"
-        }
-    }
+$dism = "$env:SystemRoot\System32\dism.exe"
+Write-Host "Checking installed Windows capabilities..." -ForegroundColor Gray
+$inventory = & $dism /English /Online /Get-Capabilities
+if ($LASTEXITCODE -ne 0 -or -not ($inventory -match '^Capability Identity : ')) {
+    Write-Warning "DISM could not list capabilities (exit $LASTEXITCODE). See $env:SystemRoot\Logs\DISM\dism.log"
 }
-catch {
-    Write-Warning "Failed to list Windows capabilities: $($_.Exception.Message)"
+else {
+    $found = $false
+    $name = $null
+    foreach ($line in $inventory) {
+        if ($line -match '^Capability Identity : (\S+)') { $name = $Matches[1] }
+        if (!$name -or $line.Trim() -ne 'State : Installed') { continue }
+        $id = ($name -split '~', 2)[0] -replace '^Hello\.Face\.\d+$', 'Hello.Face'
+        if ($id -notin $removeCapabilities) { continue }
+
+        $found = $true
+        Write-Host "Removing $id..." -ForegroundColor Yellow
+        & $dism /English /Online /Remove-Capability "/CapabilityName:$name" /NoRestart
+        if ($LASTEXITCODE -eq 3010) { Write-Warning "Restart required for $id" }
+        elseif ($LASTEXITCODE -ne 0) { Write-Warning "DISM failed to remove $id (exit $LASTEXITCODE)" }
+    }
+    if (!$found) { Write-Host "All selected features already absent." -ForegroundColor Green }
 }
 
 Write-Host "`n>PowerShell Modules" -ForegroundColor Blue
