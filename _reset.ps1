@@ -169,6 +169,11 @@ foreach ($hive in $RegistryHives) {
 
 Set-SettingsHomeVisibility -Reset
 
+# Restore the default Windows UAC notification level.
+$uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+Set-ItemProperty -Path $uacKey -Name PromptOnSecureDesktop -Type DWord -Value 1
+Set-ItemProperty -Path $uacKey -Name ConsentPromptBehaviorAdmin -Type DWord -Value 5
+
 # ==============================================================================
 # 4. ASSETS & THEMING ROLLBACK
 # ==============================================================================

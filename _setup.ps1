@@ -23,6 +23,13 @@ $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIde
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
 
+# Apply the Never notify slider setting on the first elevated pass.
+if ($isAdmin) {
+    $uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+    Set-ItemProperty -Path $uacKey -Name ConsentPromptBehaviorAdmin -Type DWord -Value 0
+    Set-ItemProperty -Path $uacKey -Name PromptOnSecureDesktop -Type DWord -Value 0
+}
+
 if (-not $WingetDone)
 {
     Write-Host "`n>Winget Packages" -ForegroundColor Blue
@@ -100,6 +107,37 @@ Write-Host ""
 . "$ConfigPath\helpers\config-merge.ps1"
 . "$ConfigPath\helpers\font-install.ps1"
 . "$ConfigPath\helpers\repo-list.ps1"
+
+Write-Host "`n>Windows Optional Features" -ForegroundColor Blue
+$removeCapabilities = @(
+    'Microsoft.Wallpapers.Extended'
+    'Hello.Face'
+    'Browser.InternetExplorer'
+    'MathRecognizer'
+    'Microsoft.Windows.Notepad.System'
+    'App.StepsRecorder'
+    'Media.WindowsMediaPlayer'
+    'Microsoft.Windows.PowerShell.ISE'
+)
+try {
+    foreach ($capability in (Get-WindowsCapability -Online -ErrorAction Stop)) {
+        if ($capability.State -ne 'Installed') { continue }
+        # Hello.Face can include a build number before the capability version.
+        $id = ($capability.Name -split '~', 2)[0] -replace '^Hello\.Face\.\d+$', 'Hello.Face'
+        if ($id -notin $removeCapabilities) { continue }
+        try {
+            $result = Remove-WindowsCapability -Online -Name $capability.Name -ErrorAction Stop
+            Write-Host "Removed: $($capability.Name)" -ForegroundColor Green
+            if ($result.RestartNeeded) { Write-Warning "Restart required for $id" }
+        }
+        catch {
+            Write-Warning "Failed to remove $id - $($_.Exception.Message)"
+        }
+    }
+}
+catch {
+    Write-Warning "Failed to list Windows capabilities: $($_.Exception.Message)"
+}
 
 Write-Host "`n>PowerShell Modules" -ForegroundColor Blue
 
