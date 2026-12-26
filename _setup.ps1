@@ -335,7 +335,7 @@ Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyCont
 
 $apps = (New-Object -ComObject Shell.Application).Namespace('shell:AppsFolder')
 foreach ($app in $apps.Items()) {
-    if ($app.Name -in 'Microsoft Store', 'Copilot', 'Microsoft Copilot', 'Microsoft Edge') {
+    if ($app.Name -in 'Microsoft Store', 'Copilot', 'Microsoft Copilot', 'Microsoft Edge', 'Outlook', 'Outlook (new)', 'Outlook (classic)', 'Microsoft Outlook') {
         $app.Verbs() | Where-Object { $_.Name.Replace('&', '') -eq 'Unpin from taskbar' } |
             ForEach-Object { $_.DoIt() }
     }
