@@ -58,7 +58,7 @@ if (-not $WingetDone)
         if ($installed) {
             Write-Host "Already installed: $app" -ForegroundColor Green
         } else {
-            winget install --id $app --source winget --silent --accept-package-agreements --accept-source-agreements
+            winget install --id $app --exact --source winget --silent --accept-package-agreements --accept-source-agreements
             if ($LASTEXITCODE -eq 0) {
                 Write-Host "Installed: $app" -ForegroundColor Green
             } else {
