@@ -1,6 +1,54 @@
 {
   "HKLM": [
     {
+      "path": "SOFTWARE\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell\\{5c4f28b5-f869-4e84-8e60-f11db97c5cc7}",
+      "values": [
+        { "name": "Mode", "type": "DWord", "value": 1 },
+        { "name": "LogicalViewMode", "type": "DWord", "value": 3 },
+        { "name": "IconSize", "type": "DWord", "value": 16 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell\\{885a186e-a440-4ada-812b-db871b942259}",
+      "values": [
+        { "name": "Mode", "type": "DWord", "value": 1 },
+        { "name": "LogicalViewMode", "type": "DWord", "value": 3 },
+        { "name": "IconSize", "type": "DWord", "value": 16 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell\\{7d49d726-3c21-4f05-99aa-fdc2c9474656}",
+      "values": [
+        { "name": "Mode", "type": "DWord", "value": 1 },
+        { "name": "LogicalViewMode", "type": "DWord", "value": 3 },
+        { "name": "IconSize", "type": "DWord", "value": 16 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell\\{94d6ddcc-4a68-4175-a374-bd584a510b78}",
+      "values": [
+        { "name": "Mode", "type": "DWord", "value": 1 },
+        { "name": "LogicalViewMode", "type": "DWord", "value": 3 },
+        { "name": "IconSize", "type": "DWord", "value": 16 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell\\{b3690e58-e961-423b-b687-386ebfd83239}",
+      "values": [
+        { "name": "Mode", "type": "DWord", "value": 1 },
+        { "name": "LogicalViewMode", "type": "DWord", "value": 3 },
+        { "name": "IconSize", "type": "DWord", "value": 16 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell\\{5fa96407-7e77-483c-ac93-691d05850de8}",
+      "values": [
+        { "name": "Mode", "type": "DWord", "value": 1 },
+        { "name": "LogicalViewMode", "type": "DWord", "value": 3 },
+        { "name": "IconSize", "type": "DWord", "value": 16 }
+      ]
+    },
+    {
       "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
       "values": [
         { "name": "DisabledByGroupPolicy", "type": "DWord", "value": 1 }
@@ -208,6 +256,12 @@
     }
   ],
   "HKCU": [
+    {
+      "path": "Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop",
+      "values": [
+        { "name": "IconSize", "type": "DWord", "value": 32, "default": 48 }
+      ]
+    },
     {
       "path": "Software\\Classes\\CLSID\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}",
       "values": [
