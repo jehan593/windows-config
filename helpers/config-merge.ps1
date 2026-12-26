@@ -38,7 +38,8 @@ function Get-MergeTargets
                 'feedback.enabled'            = 'false'
                 'tui.theme'                   = '"nord"'
 
-                # ChatGPT Desktop appearance
+                # ChatGPT Desktop
+                'desktop.ambient-suggestions-enabled' = 'false'
                 'desktop.sansFontSize' = '13'
                 'desktop.codeFontSize' = '12'
                 'desktop.pagesFontSize' = '13'
