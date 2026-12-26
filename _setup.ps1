@@ -276,15 +276,9 @@ foreach ($hive in $RegistryHives) {
 
 Set-MpPreference -SubmitSamplesConsent 2
 
-# Retire only the empty Start layout deployed by earlier versions of this setup.
-$startPolicy = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
-if ((Get-ItemPropertyValue $startPolicy ConfigureStartPinsJSON -ErrorAction SilentlyContinue) -eq "$HOME\.config\windows-config\start-pins.json") {
-    Remove-ItemProperty $startPolicy -Name ConfigureStartPins, ConfigureStartPinsJSON
-}
-
 # Add Settings beside Power without replacing other Start folder shortcuts.
 $startKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start'
-$places = [byte[]](Get-ItemPropertyValue $startKey VisiblePlaces -ErrorAction SilentlyContinue)
+$places = [byte[]](Get-ItemProperty $startKey -ErrorAction SilentlyContinue).VisiblePlaces
 $settingsId = ([guid]'52730886-51AA-4243-9F7B-2776584659D4').ToByteArray()
 if (-not $places -or -not [Convert]::ToHexString($places).Contains([Convert]::ToHexString($settingsId))) {
     New-ItemProperty $startKey -Name VisiblePlaces -PropertyType Binary -Value ([byte[]]($places + $settingsId)) -Force | Out-Null
