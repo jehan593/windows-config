@@ -29,14 +29,14 @@ finally { $source.Dispose() }
 # Existing account picture keys can be writable only by SYSTEM.
 $gsudo = Join-Path $env:ProgramFiles 'gsudo\Current\gsudo.exe'
 if (-not (Test-Path -LiteralPath $gsudo)) { $gsudo = 'gsudo' }
-& $gsudo --system {
+& $gsudo --system --loglevel Warning {
     param($key, $prefix, $sizes)
     $ErrorActionPreference = 'Stop'
     if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
     foreach ($size in $sizes.Split(',')) {
         New-ItemProperty -Path $key -Name "Image$size" -PropertyType String -Value "$prefix-$size.jpg" -Force | Out-Null
     }
-} -args $key $prefix ($sizes -join ',')
+} -args ($key, $prefix, ($sizes -join ','))
 if ($LASTEXITCODE -ne 0 -or (Get-ItemPropertyValue $key Image96) -ne "$prefix-96.jpg") {
     throw 'Windows did not register the new account picture.'
 }
