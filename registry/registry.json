@@ -1,6 +1,12 @@
 {
   "HKLM": [
     {
+      "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsStore\\WindowsUpdate",
+      "values": [
+        { "name": "AutoDownload", "type": "DWord", "value": 2 }
+      ]
+    },
+    {
       "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\appDiagnostics",
       "values": [
         { "name": "Value", "type": "String", "value": "Deny", "default": "Allow" }
@@ -129,8 +135,7 @@
       "values": [
         { "name": "UpdateMode", "type": "String", "value": "manual" },
         { "name": "TelemetryLevel", "type": "String", "value": "off" },
-        { "name": "EnableFeedback", "type": "DWord", "value": 0 },
-        { "name": "ExtensionsAutoUpdate", "type": "String", "value": "off" }
+        { "name": "EnableFeedback", "type": "DWord", "value": 0 }
       ]
     },
     {
@@ -262,6 +267,18 @@
     }
   ],
   "HKCU": [
+    {
+      "path": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+      "values": [
+        { "name": "(Default)", "type": "String", "value": "" }
+      ]
+    },
+    {
+      "path": "Software\\Classes\\CLSID\\{51668040-5e31-4023-bbe3-149163bd80f1}\\InprocServer32",
+      "values": [
+        { "name": "(Default)", "type": "String", "value": "" }
+      ]
+    },
     {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\appDiagnostics",
       "values": [
@@ -428,6 +445,12 @@
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings",
       "values": [
         { "name": "TaskbarEndTask", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "path": "Software\\Policies\\Microsoft\\Windows\\Explorer",
+      "values": [
+        { "name": "DisableSearchBoxSuggestions", "type": "DWord", "value": 1 }
       ]
     },
     {

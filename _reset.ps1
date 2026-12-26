@@ -170,6 +170,7 @@ foreach ($hive in $RegistryHives) {
 Remove-ItemProperty -Path 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Name DownloadMode -ErrorAction SilentlyContinue
 
 Set-SettingsHomeVisibility -Reset
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1" -Reset
 
 # Restore the default Windows UAC notification level.
 $uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
