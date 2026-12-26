@@ -63,38 +63,6 @@ function _Apply_RemoveGitContextMenu
     } -args (,$paths)
 }
 
-function _Apply_WindowsUpdateReboots
-{
-    gsudo {
-        try {
-            if (-not (Test-Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU")) {
-                New-Item -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" -Force | Out-Null
-            }
-            Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" -Name "NoAutoRebootWithLoggedOnUsers" -Value 1 -Type DWord -Force -ErrorAction Stop
-            Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" -Name "AUPowerManagement" -Value 0 -Type DWord -Force -ErrorAction Stop
-            Write-Host "Disabled Windows Update auto reboots." -ForegroundColor Green
-        } catch {
-            Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red
-        }
-    }
-}
-
-function _Reset_WindowsUpdateReboots
-{
-    gsudo {
-        try {
-            $path = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
-            if (Test-Path $path) {
-                Remove-ItemProperty -Path $path -Name "NoAutoRebootWithLoggedOnUsers" -ErrorAction SilentlyContinue
-                Remove-ItemProperty -Path $path -Name "AUPowerManagement" -ErrorAction SilentlyContinue
-            }
-            Write-Host "Restored Windows Update auto reboot defaults." -ForegroundColor Green
-        } catch {
-            Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red
-        }
-    }
-}
-
 function _Apply_EditWithNeovim
 {
     $nvimPath = (Get-Command nvim -ErrorAction SilentlyContinue).Source

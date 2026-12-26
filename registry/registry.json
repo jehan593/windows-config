@@ -1,15 +1,22 @@
 {
   "HKLM": [
     {
-      "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsStore\\WindowsUpdate",
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
       "values": [
-        { "name": "AutoDownload", "type": "DWord", "value": 2 }
+        { "name": "LetAppsGetDiagnosticInfo", "type": "DWord", "value": 2 }
       ]
     },
     {
-      "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\appDiagnostics",
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
       "values": [
-        { "name": "Value", "type": "String", "value": "Deny", "default": "Allow" }
+        { "name": "NoAutoRebootWithLoggedOnUsers", "type": "DWord", "value": 1 },
+        { "name": "AUPowerManagement", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsStore\\WindowsUpdate",
+      "values": [
+        { "name": "AutoDownload", "type": "DWord", "value": 2 }
       ]
     },
     {
@@ -284,12 +291,6 @@
       "path": "Software\\Classes\\CLSID\\{51668040-5e31-4023-bbe3-149163bd80f1}\\InprocServer32",
       "values": [
         { "name": "(Default)", "type": "String", "value": "" }
-      ]
-    },
-    {
-      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\appDiagnostics",
-      "values": [
-        { "name": "Value", "type": "String", "value": "Deny", "default": "Allow" }
       ]
     },
     {

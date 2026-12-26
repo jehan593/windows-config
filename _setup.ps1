@@ -312,9 +312,6 @@ foreach ($hive in $RegistryHives) {
     foreach ($entry in $entries) {
         $regPath = "${hive}:\$($entry.path)"
         Set-RegistryValues -RegPath $regPath -Values $entry.values
-        if ($entry.path -like '*\ConsentStore\appDiagnostics') {
-            New-ItemProperty -Path $regPath -Name LastSetTime -PropertyType QWord -Value ([DateTime]::UtcNow.ToFileTimeUtc()) -Force | Out-Null
-        }
     }
 }
 
