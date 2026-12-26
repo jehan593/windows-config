@@ -272,21 +272,27 @@ function Set-RegistryValues {
         # New-Item -Force on a path that already exists wipes ALL of that key's
         # existing values and subkeys - only call it when the key is genuinely new.
         if (-not (Test-Path $RegPath)) {
-            New-Item -Path $RegPath -Force | Out-Null
+            New-Item -Path $RegPath -Force -ErrorAction Stop | Out-Null
         }
 
+        $failed = $false
         foreach ($entry in $Values) {
-            $propType, $propValue = ConvertTo-RegistryTypedValue -Type $entry.type -RawValue $entry.value -EntryName $entry.name
+            try {
+                $propType, $propValue = ConvertTo-RegistryTypedValue -Type $entry.type -RawValue $entry.value -EntryName $entry.name
 
-            # The registry provider has no -Name for a key's (Default) value -
-            # New-ItemProperty rejects an empty name, so it must go through Set-Item.
-            if ($entry.name -eq '(Default)') {
-                Set-Item -Path $RegPath -Value $propValue | Out-Null
-            } else {
-                New-ItemProperty -Path $RegPath -Name $entry.name -Value $propValue -PropertyType $propType -Force | Out-Null
+                # The unnamed default value requires Set-Item.
+                if ($entry.name -eq '(Default)') {
+                    Set-Item -Path $RegPath -Value $propValue -ErrorAction Stop | Out-Null
+                } else {
+                    New-ItemProperty -Path $RegPath -Name $entry.name -Value $propValue -PropertyType $propType -Force -ErrorAction Stop | Out-Null
+                }
+            }
+            catch {
+                $failed = $true
+                Write-Warning "Failed to set $RegPath\$($entry.name): $($_.Exception.Message)"
             }
         }
-        Write-Host "Registry values applied to: $RegPath" -ForegroundColor Green
+        if (!$failed) { Write-Host "Registry values applied to: $RegPath" -ForegroundColor Green }
     }
     catch {
         Write-Host "Failed to apply registry values to ${RegPath}: $($_.Exception.Message)" -ForegroundColor Red
@@ -307,10 +313,6 @@ foreach ($hive in $RegistryHives) {
         $regPath = "${hive}:\$($entry.path)"
         Set-RegistryValues -RegPath $regPath -Values $entry.values
     }
-}
-
-if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced').TaskbarDa -ne 0) {
-    Write-Warning 'Windows did not confirm Widgets is off. Check Settings > Personalization > Taskbar.'
 }
 
 Set-SettingsHomeVisibility
