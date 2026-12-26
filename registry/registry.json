@@ -347,7 +347,19 @@
         { "name": "Start_TrackProgs", "type": "DWord", "value": 0 },
         { "name": "ShowTaskViewButton", "type": "DWord", "value": 0 },
         { "name": "TaskbarAl", "type": "DWord", "value": 0 },
+        { "name": "IsBatteryPercentageEnabled", "type": "DWord", "value": 1 },
+        { "name": "ShowClockInNotificationCenter", "type": "DWord", "value": 1 },
         { "name": "TaskbarLocation", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+      "values": [
+        { "name": "IsDeviceSearchHistoryEnabled", "type": "DWord", "value": 0 },
+        { "name": "IsWebSuggestionsEnabled", "type": "DWord", "value": 0 },
+        { "name": "IsStoreSuggestionsEnabled", "type": "DWord", "value": 0 },
+        { "name": "IsMSACloudSearchEnabled", "type": "DWord", "value": 0 },
+        { "name": "IsAADCloudSearchEnabled", "type": "DWord", "value": 0 }
       ]
     },
     {
