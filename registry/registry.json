@@ -287,7 +287,8 @@
         { "name": "Start_TrackDocs", "type": "DWord", "value": 0 },
         { "name": "Start_TrackProgs", "type": "DWord", "value": 0 },
         { "name": "ShowTaskViewButton", "type": "DWord", "value": 0 },
-        { "name": "TaskbarAl", "type": "DWord", "value": 0 }
+        { "name": "TaskbarAl", "type": "DWord", "value": 0 },
+        { "name": "TaskbarLocation", "type": "DWord", "value": 1 }
       ]
     },
     {
