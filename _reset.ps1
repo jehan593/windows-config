@@ -167,6 +167,10 @@ foreach ($hive in $RegistryHives) {
     }
 }
 
+foreach ($keyboard in 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard', 'HKCU:\Control Panel\Keyboard') {
+    New-ItemProperty -Path $keyboard -Name InitialKeyboardIndicators -PropertyType String -Value '0' -Force | Out-Null
+}
+
 Remove-ItemProperty -Path 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Name DownloadMode -ErrorAction SilentlyContinue
 
 Set-SettingsHomeVisibility -Reset
