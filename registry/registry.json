@@ -215,10 +215,9 @@
       ]
     },
     {
-      "path": "Software\\Policies\\Microsoft\\Windows\\Explorer",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Start",
       "values": [
-        { "name": "ConfigureStartPinsJSON", "type": "ExpandString", "value": "%USERPROFILE%\\.config\\windows-config\\start-pins.json" },
-        { "name": "ConfigureStartPins", "type": "DWord", "value": 1 }
+        { "name": "ShowPinnedSection", "type": "DWord", "value": 0, "default": 1 }
       ]
     },
     {

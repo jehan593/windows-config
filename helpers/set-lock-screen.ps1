@@ -11,7 +11,10 @@ $file = $image.OpenRead()
 try {
     $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($file)
     $action = [Windows.System.UserProfile.LockScreen,Windows.System.UserProfile,ContentType=WindowsRuntime]::SetImageStreamAsync($stream)
-    [System.WindowsRuntimeSystemExtensions]::AsTask($action).GetAwaiter().GetResult()
+    # Select the non-generic IAsyncAction overload explicitly for Windows PowerShell.
+    $actionType = [Windows.Foundation.IAsyncAction,Windows.Foundation,ContentType=WindowsRuntime]
+    $asTask = [System.WindowsRuntimeSystemExtensions].GetMethod('AsTask', [type[]]@($actionType))
+    $asTask.Invoke($null, @($action)).GetAwaiter().GetResult()
 }
 finally {
     $file.Dispose()
