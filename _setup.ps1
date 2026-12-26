@@ -321,9 +321,21 @@ if (-not $places -or -not [Convert]::ToHexString($places).Contains([Convert]::To
     New-ItemProperty $startKey -Name VisiblePlaces -PropertyType Binary -Value ([byte[]]($places + $settingsId)) -Force | Out-Null
 }
 
-# Show the Windows Security icon without changing other tray icons.
+foreach ($desktop in [Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('CommonDesktopDirectory')) {
+    if (!$desktop) { continue }
+    $shortcut = Join-Path $desktop 'Microsoft Edge.lnk'
+    if (Test-Path -LiteralPath $shortcut -PathType Leaf) {
+        Remove-Item -LiteralPath $shortcut -Force
+    }
+}
+
+# Show Windows Security and both registered forms of Safely Remove Hardware.
 Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue |
-    Where-Object { $_.GetValue('ExecutablePath') -like '*\SecurityHealthSystray.exe' } |
+    Where-Object {
+        $exe = $_.GetValue('ExecutablePath')
+        $exe -like '*\SecurityHealthSystray.exe' -or
+            ($exe -like '*\explorer.exe' -and ($_.GetValue('IconGuid') -eq '{7820AE78-23E3-4229-82C1-E41CB67D5B9C}' -or $_.GetValue('UID') -eq 1124))
+    } |
     ForEach-Object { Set-ItemProperty -LiteralPath $_.PSPath -Name IsPromoted -Type DWord -Value 1 }
 
 $apps = (New-Object -ComObject Shell.Application).Namespace('shell:AppsFolder')

@@ -283,6 +283,8 @@
     {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Start",
       "values": [
+        { "name": "ShowRecentSection", "type": "DWord", "value": 0 },
+        { "name": "AllAppsViewMode", "type": "DWord", "value": 2 },
         { "name": "ShowPinnedSection", "type": "DWord", "value": 0, "default": 1 }
       ]
     },
@@ -379,6 +381,8 @@
     {
       "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
       "values": [
+        { "name": "AppsUseLightTheme", "type": "DWord", "value": 0 },
+        { "name": "SystemUsesLightTheme", "type": "DWord", "value": 0 },
         { "name": "EnableTransparency", "type": "DWord", "value": 0 }
       ]
     },
@@ -399,6 +403,7 @@
         { "name": "ShowSyncProviderNotifications", "type": "DWord", "value": 0 },
         { "name": "Start_TrackDocs", "type": "DWord", "value": 0 },
         { "name": "Start_TrackProgs", "type": "DWord", "value": 0 },
+        { "name": "TaskbarDa", "type": "DWord", "value": 0 },
         { "name": "ShowTaskViewButton", "type": "DWord", "value": 0 },
         { "name": "TaskbarAl", "type": "DWord", "value": 0 },
         { "name": "IsBatteryPercentageEnabled", "type": "DWord", "value": 1 },
