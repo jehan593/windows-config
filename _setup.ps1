@@ -276,6 +276,14 @@ foreach ($hive in $RegistryHives) {
 
 Set-MpPreference -SubmitSamplesConsent 2
 
+$apps = (New-Object -ComObject Shell.Application).Namespace('shell:AppsFolder')
+foreach ($app in $apps.Items()) {
+    if ($app.Name -in 'Microsoft Store', 'Copilot', 'Microsoft Copilot', 'Microsoft Edge') {
+        $app.Verbs() | Where-Object { $_.Name.Replace('&', '') -eq 'Unpin from taskbar' } |
+            ForEach-Object { $_.DoIt() }
+    }
+}
+
 Write-Host "`n> Applying Config Merges" -ForegroundColor Blue
 
 foreach ($result in (Set-Settings)) {
