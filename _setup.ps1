@@ -274,6 +274,8 @@ foreach ($hive in $RegistryHives) {
     }
 }
 
+Set-SettingsHomeVisibility
+
 Set-MpPreference -SubmitSamplesConsent 2
 
 # Add Settings beside Power without replacing other Start folder shortcuts.

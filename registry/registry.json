@@ -209,6 +209,18 @@
   ],
   "HKCU": [
     {
+      "path": "Software\\Classes\\CLSID\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}",
+      "values": [
+        { "name": "System.IsPinnedToNameSpaceTree", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "Software\\Classes\\CLSID\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}",
+      "values": [
+        { "name": "System.IsPinnedToNameSpaceTree", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
       "values": [
         { "name": "RotatingLockScreenEnabled", "type": "DWord", "value": 0, "default": 1 }
@@ -326,6 +338,8 @@
     {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
       "values": [
+        { "name": "LaunchTo", "type": "DWord", "value": 1, "default": 2 },
+        { "name": "UseCompactMode", "type": "DWord", "value": 1, "default": 0 },
         { "name": "ShowSyncProviderNotifications", "type": "DWord", "value": 0 },
         { "name": "Start_TrackDocs", "type": "DWord", "value": 0 },
         { "name": "Start_TrackProgs", "type": "DWord", "value": 0 },
