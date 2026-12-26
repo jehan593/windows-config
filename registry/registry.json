@@ -221,6 +221,20 @@
       ]
     },
     {
+      "path": "Control Panel\\International",
+      "values": [
+        { "name": "sShortDate", "type": "String", "value": "yyyy-MM-dd", "default": "M/d/yyyy" },
+        { "name": "sLongDate", "type": "String", "value": "dddd, MMMM d, yyyy", "default": "dddd, MMMM d, yyyy" },
+        { "name": "sDate", "type": "String", "value": "-", "default": "/" },
+        { "name": "iDate", "type": "String", "value": "2", "default": "0" },
+        { "name": "sShortTime", "type": "String", "value": "HH:mm", "default": "h:mm tt" },
+        { "name": "sTimeFormat", "type": "String", "value": "HH:mm:ss", "default": "h:mm:ss tt" },
+        { "name": "sTime", "type": "String", "value": ":", "default": ":" },
+        { "name": "iTime", "type": "String", "value": "1", "default": "0" },
+        { "name": "iTLZero", "type": "String", "value": "1", "default": "0" }
+      ]
+    },
+    {
       "path": "Control Panel\\Desktop",
       "values": [
         { "name": "MenuShowDelay", "type": "String", "value": "100", "default": "400" },
