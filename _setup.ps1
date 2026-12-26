@@ -328,6 +328,11 @@ if (-not $places -or -not [Convert]::ToHexString($places).Contains([Convert]::To
     New-ItemProperty $startKey -Name VisiblePlaces -PropertyType Binary -Value ([byte[]]($places + $settingsId)) -Force | Out-Null
 }
 
+# Show the Windows Security icon without changing other tray icons.
+Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue |
+    Where-Object { $_.GetValue('ExecutablePath') -like '*\SecurityHealthSystray.exe' } |
+    ForEach-Object { Set-ItemProperty -LiteralPath $_.PSPath -Name IsPromoted -Type DWord -Value 1 }
+
 $apps = (New-Object -ComObject Shell.Application).Namespace('shell:AppsFolder')
 foreach ($app in $apps.Items()) {
     if ($app.Name -in 'Microsoft Store', 'Copilot', 'Microsoft Copilot', 'Microsoft Edge') {

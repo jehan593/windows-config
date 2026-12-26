@@ -37,6 +37,23 @@ function Get-MergeTargets
                 'analytics.enabled'           = 'false'
                 'feedback.enabled'            = 'false'
                 'tui.theme'                   = '"nord"'
+
+                # ChatGPT Desktop appearance
+                'desktop.sansFontSize' = '13'
+                'desktop.codeFontSize' = '12'
+                'desktop.pagesFontSize' = '13'
+                'desktop.appearanceDarkCodeThemeId' = '"nord"'
+                'desktop.appearanceDarkChromeTheme.accent' = '"#88c0d0"'
+                'desktop.appearanceDarkChromeTheme.accentSource' = '"custom"'
+                'desktop.appearanceDarkChromeTheme.contrast' = '60'
+                'desktop.appearanceDarkChromeTheme.ink' = '"#d8dee9"'
+                'desktop.appearanceDarkChromeTheme.opaqueWindows' = 'false'
+                'desktop.appearanceDarkChromeTheme.surface' = '"#2e3440"'
+                'desktop.appearanceDarkChromeTheme.fonts.code' = '''"MartianMono Nerd Font Mono"'''
+                'desktop.appearanceDarkChromeTheme.fonts.ui' = '''"MartianMono Nerd Font"'''
+                'desktop.appearanceDarkChromeTheme.semanticColors.diffAdded' = '"#a3be8c"'
+                'desktop.appearanceDarkChromeTheme.semanticColors.diffRemoved' = '"#bf616a"'
+                'desktop.appearanceDarkChromeTheme.semanticColors.skill' = '"#ad7bf9"'
             }
         }
         [pscustomobject]@{
@@ -459,8 +476,8 @@ function Set-TomlSettings([string]$Path, [System.Collections.IDictionary]$Settin
 
         foreach ($dotted in $Settings.Keys)
         {
-            if ($dotted.Contains('.')) { $table, $key = $dotted.Split('.', 2) }
-            else { $table, $key = '', $dotted }
+            $table, $key = $dotted -split '\.', -2
+            if ($null -eq $key) { $table, $key = '', $dotted }
             $lines = _SetTomlKey $lines $table $key $Settings[$dotted]
         }
 
