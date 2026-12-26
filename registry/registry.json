@@ -448,12 +448,6 @@
       ]
     },
     {
-      "path": "Software\\Policies\\Microsoft\\Windows\\Explorer",
-      "values": [
-        { "name": "DisableSearchBoxSuggestions", "type": "DWord", "value": 1 }
-      ]
-    },
-    {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
       "values": [
         { "name": "IsDeviceSearchHistoryEnabled", "type": "DWord", "value": 0 },
