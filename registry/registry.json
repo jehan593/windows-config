@@ -340,6 +340,8 @@
       "values": [
         { "name": "LaunchTo", "type": "DWord", "value": 1, "default": 2 },
         { "name": "UseCompactMode", "type": "DWord", "value": 1, "default": 0 },
+        { "name": "HideFileExt", "type": "DWord", "value": 0, "default": 1 },
+        { "name": "Hidden", "type": "DWord", "value": 1, "default": 2 },
         { "name": "ShowSyncProviderNotifications", "type": "DWord", "value": 0 },
         { "name": "Start_TrackDocs", "type": "DWord", "value": 0 },
         { "name": "Start_TrackProgs", "type": "DWord", "value": 0 },

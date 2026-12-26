@@ -421,7 +421,7 @@ try
     New-Item -ItemType Directory -Path $wtDir -Force | Out-Null
 
     $pwsh7Guid      = "{574e775e-4f2a-5b96-ac1e-a2962a402336}"
-    $targetDefaults = [PSCustomObject]@{ colorScheme = "Nord"; font = [PSCustomObject]@{ face = "MartianMono Nerd Font Mono"; size = 9 } }
+    $targetDefaults = [PSCustomObject]@{ colorScheme = "Nord"; cursorShape = "filledBox"; font = [PSCustomObject]@{ face = "MartianMono Nerd Font Mono"; size = 9 } }
 
     if (-not (Test-Path $wtSettingsPath))
     {
