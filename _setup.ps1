@@ -315,6 +315,11 @@ foreach ($hive in $RegistryHives) {
     }
 }
 
+# Delivery Optimization stores the peer sharing toggle under Network Service.
+Set-RegistryValues -RegPath 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Values @(
+    @{ name = 'DownloadMode'; type = 'DWord'; value = 0 }
+)
+
 Set-SettingsHomeVisibility
 
 Set-MpPreference -SubmitSamplesConsent 2

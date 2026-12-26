@@ -76,7 +76,7 @@ param(
 
     [switch]$Reinstall,         # for 'update'/'install'/'add': reinstall even when the installed copy cannot be verified
 
-    [string[]]$AppSpecs,        # for 'add': "name|repo|kind" specs tracked and installed in one pass
+    [string[]]$AppSpecs,        # for 'add': name|repo|kind[|asset glob|EXE arguments]
 
     [switch]$NoInstall          # for 'add': only track the app, do not install it
 )
@@ -85,7 +85,8 @@ $ErrorActionPreference = "Stop"
 
 $requiredCommands = @()
 # fzf is only needed where a picker is actually shown.
-$usesPicker = ($Command -eq 'add') -or ($Command -in @('update', 'install', 'rm') -and -not $All -and -not $Target)
+$explicitSpecs = $AppSpecs -and !($AppSpecs -notmatch '^[^|]+\|[^|]+\|[^|]+\|[^|]+')
+$usesPicker = ($Command -eq 'add' -and !$explicitSpecs) -or ($Command -in @('update', 'install', 'rm') -and -not $All -and -not $Target)
 if ($usesPicker) { $requiredCommands += 'fzf' }
 $missingDeps = @($requiredCommands | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
 if ($Proxy -or $Command -eq "proxy") {
@@ -1284,7 +1285,7 @@ function _GetMsiInstallContext($Path) {
     return $null
 }
 
-function _InstallDownloadedAsset($Path) {
+function _InstallDownloadedAsset($Path, [string]$ExeArguments) {
     $leaf = Split-Path -Leaf $Path
     $ext  = [System.IO.Path]::GetExtension($Path).ToLower()
 
@@ -1339,7 +1340,9 @@ function _InstallDownloadedAsset($Path) {
                 # Wait only for the installer itself. Start-Process -Wait also
                 # waits for descendants, so an installer that launches the app
                 # ("run software" checkbox) would block until the app closes.
-                $proc = Start-Process -FilePath $Path -PassThru
+                $options = @{}
+                if ($ExeArguments) { $options.ArgumentList = $ExeArguments }
+                $proc = Start-Process -FilePath $Path -PassThru @options
                 $proc.WaitForExit()
                 if ($proc.ExitCode -eq 0) {
                     Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
@@ -1819,7 +1822,7 @@ function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
     if ($type -eq 'installer') {
         $learnName = -not ($App.display_name -or $App.display_name_pattern)
         $before = if ($learnName) { _GetUninstallEntries } else { @() }
-        if (-not (_InstallDownloadedAsset $path)) { return $false }
+        if (-not (_InstallDownloadedAsset $path $App.exe_arguments)) { return $false }
         if ($learnName) { _LearnDisplayName $App $before (_GetUninstallEntries) }
     }
     else {
@@ -2096,7 +2099,8 @@ function _AddTrackedApp($AppName, $App, $ProxyUrl, $Config) {
     $null = _InstallTrackedApp $AppName $App $ProxyUrl $Config
 }
 
-function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $null, [bool]$AskAlias = $false) {
+function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $null, [bool]$AskAlias = $false,
+                 [string]$AssetGlob, [string]$ExeArguments) {
     # Tracks one repo and installs it unless the program is already on the
     # machine. Single 'add owner/repo' calls and every -AppSpecs entry come
     # through here; the config object is passed through so all entries of one
@@ -2119,6 +2123,12 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $nul
         # Already tracked - install it when it is not on the machine.
         if ($existing.Value.repo -and $existing.Value.repo -ne $Repo) {
             Write-Host "'$appName' tracks $($existing.Value.repo) - installing that one" -ForegroundColor Yellow
+        }
+        elseif ($ExeArguments -and $existing.Value.repo -eq $Repo -and
+                $existing.Value.current_asset -like $AssetGlob -and $existing.Value.exe_arguments -ne $ExeArguments) {
+            # Keep the selected build, but use the manifest's components for future installs.
+            $existing.Value | Add-Member -NotePropertyName exe_arguments -NotePropertyValue $ExeArguments -Force
+            _SaveConfig $Config
         }
         _AddTrackedApp $appName $existing.Value $ProxyUrl $Config
         return
@@ -2162,7 +2172,10 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $nul
         @($_.assets | Where-Object { _TestIsInstallableAsset $_.name $kind }).Count -gt 0
     })
     $release = $null
-    if ($installable.Count -gt 0) {
+    if ($AssetGlob) {
+        # Setup requests a specific build. Never fall back to a sibling installer.
+        $release = $installable | Select-Object -First 1
+    } elseif ($installable.Count -gt 0) {
         $byFamily = @(_GetReleaseLines $installable)
         if ($byFamily.Count -gt 1) {
             $release = _SelectReleaseLine $byFamily
@@ -2171,7 +2184,8 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $nul
         }
     }
     if (-not $release) { Write-Host "No $kind release matches the requested filters." -ForegroundColor Yellow; return }
-    $asset = _SelectAsset $release.assets $Pattern -Interactive -InstallType $kind
+    if ($AssetGlob) { $Pattern = $AssetGlob }
+    $asset = _SelectAsset $release.assets $Pattern -Interactive:(!$AssetGlob) -InstallType $kind
 
     if (-not $asset) {
         Write-Host "No $kind assets found on release $($release.tag_name)." -ForegroundColor Yellow
@@ -2209,6 +2223,7 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $nul
         alias          = $alias
         installed      = $null
     }
+    if ($ExeArguments) { $entry | Add-Member -NotePropertyName exe_arguments -NotePropertyValue $ExeArguments }
     $Config.apps | Add-Member -NotePropertyName $appName -NotePropertyValue $entry -Force
     _SaveConfig $Config
 
@@ -2239,7 +2254,7 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $nul
 }
 
 function _Add {
-    # -AppSpecs runs the same add flow for each "name|repo|kind" entry inside
+    # -AppSpecs runs the same add flow for each manifest entry inside
     # this single invocation - one script parse and one API session for the list.
     if ($AppSpecs) {
         $proxyUrl = _ResolveProxy
@@ -2253,7 +2268,7 @@ function _Add {
                 continue
             }
             $kind = if ($parts.Count -gt 2 -and $parts[2]) { $parts[2] } else { $null }
-            _AddOne $parts[1] $parts[0] $kind $proxyUrl $config
+            _AddOne $parts[1] $parts[0] $kind $proxyUrl $config -AssetGlob $parts[3] -ExeArguments $parts[4]
         }
         return
     }

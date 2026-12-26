@@ -1,6 +1,12 @@
 {
   "HKLM": [
     {
+      "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\appDiagnostics",
+      "values": [
+        { "name": "Value", "type": "String", "value": "Deny", "default": "Allow" }
+      ]
+    },
+    {
       "path": "SOFTWARE\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell\\{5c4f28b5-f869-4e84-8e60-f11db97c5cc7}",
       "values": [
         { "name": "Mode", "type": "DWord", "value": 1 },
@@ -257,6 +263,12 @@
   ],
   "HKCU": [
     {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\appDiagnostics",
+      "values": [
+        { "name": "Value", "type": "String", "value": "Deny", "default": "Allow" }
+      ]
+    },
+    {
       "path": "Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop",
       "values": [
         { "name": "IconSize", "type": "DWord", "value": 32, "default": 48 }
@@ -277,6 +289,7 @@
     {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
       "values": [
+        { "name": "RotatingLockScreenOverlayEnabled", "type": "DWord", "value": 0, "default": 1 },
         { "name": "RotatingLockScreenEnabled", "type": "DWord", "value": 0, "default": 1 }
       ]
     },
@@ -403,6 +416,7 @@
         { "name": "ShowSyncProviderNotifications", "type": "DWord", "value": 0 },
         { "name": "Start_TrackDocs", "type": "DWord", "value": 0 },
         { "name": "Start_TrackProgs", "type": "DWord", "value": 0 },
+        { "name": "IsEnabled", "type": "DWord", "value": 0, "default": 1 },
         { "name": "ShowTaskViewButton", "type": "DWord", "value": 0 },
         { "name": "TaskbarAl", "type": "DWord", "value": 0 },
         { "name": "IsBatteryPercentageEnabled", "type": "DWord", "value": 1 },

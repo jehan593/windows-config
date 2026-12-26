@@ -11,6 +11,20 @@ function Assert-Elevated
 
     if (([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
     {
+        # Activate the actual terminal window, not wt.exe's short-lived launcher.
+        # Terminal updates its title asynchronously; distinguish concurrent runs.
+        try {
+            $caption = "Windows Config - $Title ($PID)"
+            $Host.UI.RawUI.WindowTitle = $caption
+            $shell = New-Object -ComObject WScript.Shell -ErrorAction Stop
+            for ($attempt = 0; $attempt -lt 15; $attempt++) {
+                Start-Sleep -Milliseconds 100
+                if ($shell.AppActivate($caption)) { break }
+            }
+        }
+        catch {
+            Write-Verbose "Could not activate the $Title window: $_"
+        }
         return
     }
 
@@ -23,15 +37,14 @@ function Assert-Elevated
 
     if (Get-Command wt -ErrorAction SilentlyContinue)
     {
-        Start-Process -FilePath wt -ArgumentList "new-tab --title `"$Title`" `"$currentRuntime`" $psArgs" -Verb RunAs -ErrorAction Stop
+        # A new tab can land in a minimized or background Terminal window.
+        Start-Process -FilePath wt.exe -ArgumentList "-w new new-tab --useApplicationTitle --title `"$Title`" `"$currentRuntime`" $psArgs" -Verb RunAs -WindowStyle Normal -ErrorAction Stop
     }
     else
     {
-        Start-Process -FilePath $currentRuntime -ArgumentList $psArgs -Verb RunAs -ErrorAction Stop
+        Start-Process -FilePath $currentRuntime -ArgumentList $psArgs -Verb RunAs -WindowStyle Normal -ErrorAction Stop
     }
 
-    # 2 tells the launching batch file that this window handed off to an
-    # elevated one, so it can hold itself open or close accordingly. A cancelled
-    # or failed elevation throws instead (the caller reports it and exits 1).
+    # Both launchers close on handoff (2) and pause on failure (1).
     exit 2
 }

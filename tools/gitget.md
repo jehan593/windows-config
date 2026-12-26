@@ -13,11 +13,18 @@ portable and archive. It only tracks the app when the program is already
 installed, and `gitget add owner/repo -NoInstall` never installs anything.
 
 `gitget add -AppSpecs <list>` runs the same add flow for several apps in one
-invocation. Each spec is `"name|repo|kind"`, with the kind optional and the
-same options applying to every entry as a whole. This is how setup installs
+invocation. Each spec is `"name|repo|kind|asset glob|EXE arguments"`. Fields
+after the repo are optional. For new entries, an asset glob selects a matching
+file from the latest applicable release without a picker. An absent or ambiguous
+match skips that entry. EXE arguments are saved for later installs and updates.
+Tracked apps retain their build selection. Matching builds pick up revised
+installer arguments for future installs and updates. This is how setup installs
 the manifest in `helpers/gitget-apps.ps1` - one script parse and one API
 session instead of one process per app. A malformed or unknown-kind entry is
 reported and skipped; the rest continue.
+
+Setup selects the Wireproxy Windows AMD64 archive and the Servy .NET Framework
+4.8 x64 installer. Servy installs just the CLI used by WPM.
 
 Adding an app that is already tracked installs it when it is missing from the
 machine, so `gitget add owner/repo` is enough to get a program back after it

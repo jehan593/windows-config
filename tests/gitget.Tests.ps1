@@ -32,6 +32,44 @@ function App($family = '') {
 function _GetReleases { return $script:releases }
 function _GetLatestRelease { throw 'Unexpected latest-release fallback' }
 
+# Exercise setup's real add manifest without touching config or downloading files.
+& {
+    . "$PSScriptRoot\..\helpers\gitget-apps.ps1"
+    $AppSpecs = @(Get-GitgetApps)
+    $NoInstall = $true
+    $DownloadsDir = $SharedBinDir = $PSScriptRoot
+    $testConfig = [pscustomobject]@{apps=[pscustomobject]@{}}
+    function _ResolveProxy {}
+    function _GetConfig { $testConfig }
+    function _SaveConfig {}
+    function _GetNativeArch { 'x64' }
+    function _SelectAssetFromList { throw 'Unexpected asset prompt' }
+    function _SelectReleaseLine { throw 'Unexpected release prompt' }
+    function _GetReleases($repo) {
+        $files = if ($repo -eq 'windtf/wireproxy') {
+            'wireproxy_windows_386.tar.gz', 'wireproxy_windows_amd64.tar.gz'
+        } else {
+            'servy-12.0-x64-installer.exe', 'servy-12.0-arm64-installer.exe'
+            if (!$missingNet48) { 'servy-12.0-net48-x64-installer.exe' }
+        }
+        $rel = Release 'v12.0' 'unused'
+        $rel.assets = @($files | ForEach-Object { [pscustomobject]@{name=$_;size=1} })
+        $rel
+    }
+    _Add
+    Assert ($testConfig.apps.wireproxy.current_asset -eq 'wireproxy_windows_amd64.tar.gz') 'Wrong Wireproxy archive'
+    Assert ($testConfig.apps.servy.current_asset -eq 'servy-12.0-net48-x64-installer.exe') 'Wrong Servy runtime'
+    Assert ($testConfig.apps.servy.exe_arguments -match '/VERYSILENT') 'Missing silent install flags'
+    Assert ($testConfig.apps.servy.exe_arguments -match '/TYPE=custom /COMPONENTS=install_cli$') 'Servy must install only the CLI'
+    $testConfig.apps.servy.PSObject.Properties.Remove('exe_arguments')
+    _Add
+    Assert ($testConfig.apps.servy.exe_arguments -match '/COMPONENTS=install_cli$') 'Tracked net48 reinstall lost CLI-only selection'
+    $missingNet48 = $true
+    $testConfig.apps.PSObject.Properties.Remove('servy')
+    _Add
+    Assert (!$testConfig.apps.servy) 'Missing net48 build fell back to a different installer'
+}
+
 $script:releases = @((Release '26.04' '7z2604-x64.exe'), (Release '26.03' '7z2603-x64.exe'))
 $app = App
 $app.current_asset = '7z2603-x64.exe'; $app.pattern = '*7z2603*x64.exe'
@@ -183,6 +221,8 @@ Assert (($errorOutput -split "`n" | Where-Object { $_.Trim() }).Count -eq 2) 'Ch
 # Installer outcomes never launch a process or delete files in this suite.
 $script:exitCode = 1
 function Start-Process {
+    param($FilePath, $ArgumentList, [switch]$PassThru, $Verb)
+    $script:installerArgs = $ArgumentList
     $proc = [pscustomobject]@{ ExitCode = $script:exitCode }
     $proc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { }
     $proc
@@ -192,6 +232,9 @@ function Add-AppxPackage { if ($script:exitCode) { throw 'Mock install failure' 
 Assert (-not (_InstallDownloadedAsset 'fake.exe')) 'Failed EXE install reported success'
 $script:exitCode = 0
 Assert (_InstallDownloadedAsset 'fake.exe') 'Successful EXE install reported failure'
+Assert (!$script:installerArgs) 'Ordinary EXE received unexpected arguments'
+Assert (_InstallDownloadedAsset 'fake.exe' '/VERYSILENT /NORESTART') 'Silent EXE installer failed'
+Assert ($script:installerArgs -eq '/VERYSILENT /NORESTART') 'Installer arguments not forwarded'
 $script:exitCode = 3010
 Assert (_InstallDownloadedAsset 'fake.msi') 'MSI reboot-required success reported failure'
 $script:exitCode = 1

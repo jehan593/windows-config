@@ -167,6 +167,8 @@ foreach ($hive in $RegistryHives) {
     }
 }
 
+Remove-ItemProperty -Path 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Name DownloadMode -ErrorAction SilentlyContinue
+
 Set-SettingsHomeVisibility -Reset
 
 # Restore the default Windows UAC notification level.
