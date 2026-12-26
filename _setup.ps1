@@ -375,6 +375,10 @@ catch {
     Write-Warning "Failed to configure wallpaper slideshow: $($_.Exception.Message)"
 }
 
+# Windows PowerShell provides the WinRT projection used by LockScreen.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-lock-screen.ps1" "$wallpaperDir\lock_screen"
+if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to set lock screen picture." }
+
 # ==============================================================================
 # 6. TOOLS & SCRIPTS
 # ==============================================================================

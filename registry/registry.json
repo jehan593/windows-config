@@ -209,6 +209,19 @@
   ],
   "HKCU": [
     {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "values": [
+        { "name": "RotatingLockScreenEnabled", "type": "DWord", "value": 0, "default": 1 }
+      ]
+    },
+    {
+      "path": "Software\\Policies\\Microsoft\\Windows\\Explorer",
+      "values": [
+        { "name": "ConfigureStartPinsJSON", "type": "ExpandString", "value": "%USERPROFILE%\\.config\\windows-config\\start-pins.json" },
+        { "name": "ConfigureStartPins", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.StartupApp",
       "values": [
         { "name": "Enabled", "type": "DWord", "value": 1 }
