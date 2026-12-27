@@ -488,5 +488,233 @@
         ]
       }
     ]
+  },
+  {
+    "id": "36",
+    "name": "Disable activity history",
+    "preview": ["Block publishing and uploading user activities. Turn off the activity feed."],
+    "resetPreview": "Remove the three activity history policies.",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+        "values": [
+          { "name": "EnableActivityFeed", "type": "DWord", "value": 0 },
+          { "name": "PublishUserActivities", "type": "DWord", "value": 0 },
+          { "name": "UploadUserActivities", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "37",
+    "name": "Disable Windows consumer features",
+    "preview": ["Block Microsoft consumer suggestions and promoted app installs on supported editions."],
+    "resetPreview": "Remove the consumer features policy.",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
+        "values": [
+          { "name": "DisableWindowsConsumerFeatures", "type": "DWord", "value": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "38",
+    "name": "Disable automatic folder discovery",
+    "preview": ["Use the generic Explorer template for new folders. Keep saved folder views."],
+    "resetPreview": "Remove the generic folder template override.",
+    "keys": [
+      {
+        "path": "HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell",
+        "values": [
+          { "name": "FolderType", "type": "String", "value": "NotSpecified" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "39",
+    "name": "Disable hibernation",
+    "preview": ["Turn off hibernation and Fast Startup. Hide Hibernate from the power menu."],
+    "resetPreview": "Enable hibernation and show Hibernate in the power menu.",
+    "keys": [
+      {
+        "path": "HKLM:\\System\\CurrentControlSet\\Control\\Session Manager\\Power",
+        "values": [
+          { "name": "HibernateEnabled", "type": "DWord", "value": 0, "default": 1 }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FlyoutMenuSettings",
+        "values": [
+          { "name": "ShowHibernateOption", "type": "DWord", "value": 0, "default": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "40",
+    "name": "Disable location tracking",
+    "preview": ["Deny device location access, disable the location service and stop offline map updates."],
+    "resetPreview": "Allow location and map updates and set the location service to Manual.",
+    "services": [
+      { "name": "lfsvc", "start": "Disabled", "default": "Manual" }
+    ],
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location",
+        "values": [
+          { "name": "Value", "type": "String", "value": "Deny", "default": "Allow" }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Sensor\\Overrides\\{BFA794E4-F964-4FDB-90F6-51056BFE4B44}",
+        "values": [
+          { "name": "SensorPermissionState", "type": "DWord", "value": 0, "default": 1 }
+        ]
+      },
+      {
+        "path": "HKLM:\\SYSTEM\\Maps",
+        "values": [
+          { "name": "AutoUpdateEnabled", "type": "DWord", "value": 0, "default": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "41",
+    "name": "Prevent device companion apps",
+    "preview": ["Prevent Windows from fetching device metadata and companion apps."],
+    "resetPreview": "Remove the device metadata download policy.",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Device Metadata",
+        "values": [
+          { "name": "PreventDeviceMetadataFromNetwork", "type": "DWord", "value": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "42",
+    "name": "Adjust Offline Files, sharing, maps and storage services",
+    "preview": ["Disable Offline Files and Internet Connection Sharing. Set Maps Broker and Storage Service to Manual. This can break mobile hotspot."],
+    "resetPreview": "Set Offline Files to Manual and sharing, maps and storage to Automatic.",
+    "services": [
+      { "name": "CscService", "start": "Disabled", "default": "Manual" },
+      { "name": "MapsBroker", "start": "Manual", "default": "Automatic" },
+      { "name": "StorSvc", "start": "Manual", "default": "Automatic" },
+      { "name": "SharedAccess", "start": "Disabled", "default": "Automatic" }
+    ],
+    "keys": []
+  },
+  {
+    "id": "43",
+    "name": "Disable Windows Platform Binary Table (WPBT)",
+    "preview": ["Block firmware-provided WPBT programs at startup. Restart to apply."],
+    "resetPreview": "Remove the WPBT restriction. Restart to apply.",
+    "keys": [
+      {
+        "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager",
+        "values": [
+          { "name": "DisableWpbtExecution", "type": "DWord", "value": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "44",
+    "name": "Enable long paths",
+    "preview": ["Allow compatible applications to use paths longer than 260 characters."],
+    "resetPreview": "Disable long path support.",
+    "keys": [
+      {
+        "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+        "values": [
+          { "name": "LongPathsEnabled", "type": "DWord", "value": 1, "default": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "45",
+    "name": "Enable verbose blue screens",
+    "preview": ["Show crash parameters and hide the sad face on supported builds."],
+    "resetPreview": "Restore the default crash screen settings.",
+    "keys": [
+      {
+        "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CrashControl",
+        "values": [
+          { "name": "DisplayParameters", "type": "DWord", "value": 1, "default": 0 },
+          { "name": "DisableEmoticon", "type": "DWord", "value": 1, "default": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "46",
+    "name": "Enable verbose logon messages",
+    "preview": ["Show detailed startup, sign-in, sign-out and shutdown messages."],
+    "resetPreview": "Turn off detailed status messages.",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+        "values": [
+          { "name": "VerboseStatus", "type": "DWord", "value": 1, "default": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "47",
+    "name": "Reduce error reporting and typing telemetry",
+    "preview": ["Disable Windows Error Reporting at startup, turn off typing data collection and suppress feedback requests. Keep the diagnostic data level in tweak 17."],
+    "resetPreview": "Set Windows Error Reporting to Manual and remove the typing and feedback overrides.",
+    "services": [
+      { "name": "WerSvc", "start": "Disabled", "default": "Manual" }
+    ],
+    "keys": [
+      {
+        "path": "HKCU:\\Software\\Microsoft\\Input\\TIPC",
+        "values": [
+          { "name": "Enabled", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Microsoft\\Siuf\\Rules",
+        "values": [
+          { "name": "NumberOfSIUFInPeriod", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "48",
+    "name": "Disable Notepad AI features",
+    "preview": ["Disable AI features in Windows Notepad. Recall snapshots are managed by tweak 21."],
+    "resetPreview": "Remove the Notepad AI policy.",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\WindowsNotepad",
+        "values": [
+          { "name": "DisableAIFeatures", "type": "DWord", "value": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "49",
+    "name": "Use UTC for the hardware clock",
+    "preview": ["Interpret the hardware clock as UTC for dual boot. Leave the Windows time zone unchanged."],
+    "resetPreview": "Interpret the hardware clock as local time again.",
+    "keys": [
+      {
+        "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation",
+        "values": [
+          { "name": "RealTimeIsUniversal", "type": "QWord", "value": 1, "default": 0 }
+        ]
+      }
+    ]
   }
 ]

@@ -66,6 +66,10 @@ function Get-TwkStatus($Item, $FirewallRules) {
                     }
                     return 'Applied'
                 }
+                foreach ($service in $Item.Services) {
+                    $live = Get-Service -Name $service.name -ErrorAction SilentlyContinue
+                    if ($live) { $live.StartType -eq $service.start }
+                }
                 foreach ($group in $Item.Keys) {
                     $key = if (Test-Path -LiteralPath $group.path) { Get-Item -LiteralPath $group.path }
                     foreach ($entry in $group.values) { Test-TwkValue $key $entry }

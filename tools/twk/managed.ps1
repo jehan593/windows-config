@@ -58,6 +58,18 @@ function Invoke-ManagedTweak($Item, [switch]$Reset) {
         }
         '16' { & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Reset:$Reset }
         '26' { Set-SettingsHomeVisibility -Reset:$Reset }
-        default { Set-TwkRegistry $Item.Keys -Reset:$Reset }
+        default {
+            if ($Item.Id -eq '39') {
+                $mode = if ($Reset) { 'on' } else { 'off' }
+                powercfg.exe /hibernate $mode
+                if ($LASTEXITCODE) { throw "powercfg failed with exit code $LASTEXITCODE" }
+            }
+            foreach ($service in $Item.Services) {
+                if (!(Get-Service -Name $service.name -ErrorAction SilentlyContinue)) { continue }
+                $start = if ($Reset) { $service.default } else { $service.start }
+                Set-Service -Name $service.name -StartupType $start
+            }
+            Set-TwkRegistry $Item.Keys -Reset:$Reset
+        }
     }
 }
