@@ -1,0 +1,448 @@
+[
+  {
+    "id": "14",
+    "name": "Disable Windows Update automatic reboots",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+        "values": [
+          { "name": "NoAutoRebootWithLoggedOnUsers", "type": "DWord", "value": 1 },
+          { "name": "AUPowerManagement", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "15",
+    "name": "Disable Connected User Experiences and Telemetry",
+    "keys": []
+  },
+  {
+    "id": "16",
+    "name": "Disable telemetry and feedback scheduled tasks",
+    "keys": []
+  },
+  {
+    "id": "17",
+    "name": "Restrict Windows diagnostic data and feedback",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+        "values": [
+          { "name": "DoNotShowFeedbackNotifications", "type": "DWord", "value": 1 },
+          { "name": "AllowTelemetry", "type": "DWord", "value": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "18",
+    "name": "Block App diagnostics access",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
+        "values": [
+          { "name": "LetAppsGetDiagnosticInfo", "type": "DWord", "value": 2 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "19",
+    "name": "Block Account info access",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
+        "values": [
+          { "name": "LetAppsAccessAccountInfo", "type": "DWord", "value": 2 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "20",
+    "name": "Disable online speech recognition",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\InputPersonalization",
+        "values": [
+          { "name": "AllowInputPersonalization", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "21",
+    "name": "Disable Windows Recall snapshots",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+        "values": [
+          { "name": "DisableAIDataAnalysis", "type": "DWord", "value": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "22",
+    "name": "Disable Windows advertising, online tips and tailored experiences",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
+        "values": [
+          { "name": "DisabledByGroupPolicy", "type": "DWord", "value": 1 }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+        "values": [
+          { "name": "AllowOnlineTips", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Policies\\Microsoft\\Windows\\CloudContent",
+        "values": [
+          { "name": "DisableTailoredExperiencesWithDiagnosticData", "type": "DWord", "value": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "23",
+    "name": "Disable cloud search and search highlights",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+        "values": [
+          { "name": "AllowCloudSearch", "type": "DWord", "value": 0 },
+          { "name": "EnableDynamicContentInWSB", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "24",
+    "name": "Disable cross-device clipboard",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+        "values": [
+          { "name": "AllowCrossDeviceClipboard", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "25",
+    "name": "Restore classic Windows context menu",
+    "keys": [
+      {
+        "path": "HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+        "values": [
+          { "name": "(Default)", "type": "String", "value": "" }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Classes\\CLSID\\{51668040-5e31-4023-bbe3-149163bd80f1}\\InprocServer32",
+        "values": [
+          { "name": "(Default)", "type": "String", "value": "" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "26",
+    "name": "Hide Settings Home page",
+    "keys": []
+  },
+  {
+    "id": "27",
+    "name": "Hide Explorer Home and Gallery",
+    "keys": [
+      {
+        "path": "HKCU:\\Software\\Classes\\CLSID\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}",
+        "values": [
+          { "name": "System.IsPinnedToNameSpaceTree", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Classes\\CLSID\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}",
+        "values": [
+          { "name": "System.IsPinnedToNameSpaceTree", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "28",
+    "name": "Reduce startup app delay",
+    "keys": [
+      {
+        "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+        "values": [
+          { "name": "StartupDelayInMSec", "type": "DWord", "value": 1 },
+          { "name": "WaitForIdleState", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "29",
+    "name": "Enable Num Lock at startup",
+    "keys": [
+      {
+        "path": "Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\Keyboard",
+        "values": [
+          { "name": "InitialKeyboardIndicators", "type": "String", "value": "2", "default": "0" }
+        ]
+      },
+      {
+        "path": "HKCU:\\Control Panel\\Keyboard",
+        "values": [
+          { "name": "InitialKeyboardIndicators", "type": "String", "value": "2", "default": "0" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "30",
+    "name": "Apply Chrome policies",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+        "values": [
+          { "name": "AIModeSettings", "type": "DWord", "value": 1 },
+          { "name": "CreateThemesSettings", "type": "DWord", "value": 2 },
+          { "name": "HelpMeWriteSettings", "type": "DWord", "value": 2 },
+          { "name": "DevToolsGenAiSettings", "type": "DWord", "value": 2 },
+          { "name": "ChromeSuggestionsSettings", "type": "DWord", "value": 1 },
+          { "name": "TryOnYouSettings", "type": "DWord", "value": 2 },
+          { "name": "DefaultBrowserSettingEnabled", "type": "DWord", "value": 0 },
+          { "name": "AutofillGenAiSettings", "type": "DWord", "value": 2 },
+          { "name": "GeminiSettings", "type": "DWord", "value": 1 },
+          { "name": "GeminiActOnWebSettings", "type": "DWord", "value": 1 },
+          { "name": "GeminiSparkSettings", "type": "DWord", "value": 1 },
+          { "name": "ThirdPartyAiChatSettings", "type": "DWord", "value": 1 },
+          { "name": "GenAILocalFoundationalModelSettings", "type": "DWord", "value": 1 },
+          { "name": "SearchContentSharingSettings", "type": "DWord", "value": 1 },
+          { "name": "FeedbackSurveysEnabled", "type": "DWord", "value": 0 },
+          { "name": "UserFeedbackAllowed", "type": "DWord", "value": 0 },
+          { "name": "SafeBrowsingSurveysEnabled", "type": "DWord", "value": 0 },
+          { "name": "ShoppingListEnabled", "type": "DWord", "value": 0 },
+          { "name": "PromotionsEnabled", "type": "DWord", "value": 0 },
+          { "name": "WebRtcEventLogCollectionAllowed", "type": "DWord", "value": 0 },
+          { "name": "UrlKeyedAnonymizedDataCollectionEnabled", "type": "DWord", "value": 0 },
+          { "name": "DomainReliabilityAllowed", "type": "DWord", "value": 0 },
+          { "name": "DnsOverHttpsMode", "type": "String", "value": "automatic" },
+          {
+            "name": "ExtensionSettings",
+            "type": "Json",
+            "value": {
+              "abehfkkfjlplnjadfcjiflnejblfmmpj": {
+                "installation_mode": "normal_installed",
+                "update_url": "https://clients2.google.com/service/update2/crx"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "31",
+    "name": "Apply Brave policies",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\BraveSoftware\\Brave",
+        "values": [
+          { "name": "GenAILocalFoundationalModelSettings", "type": "DWord", "value": 1 },
+          { "name": "DevToolsGenAiSettings", "type": "DWord", "value": 2 },
+          { "name": "DefaultBrowserSettingEnabled", "type": "DWord", "value": 0 },
+          { "name": "BraveRewardsDisabled", "type": "DWord", "value": 1 },
+          { "name": "BraveWalletDisabled", "type": "DWord", "value": 1 },
+          { "name": "BraveVPNDisabled", "type": "DWord", "value": 1 },
+          { "name": "BraveAIChatEnabled", "type": "DWord", "value": 0 },
+          { "name": "TorDisabled", "type": "DWord", "value": 1 },
+          { "name": "BraveNewsDisabled", "type": "DWord", "value": 1 },
+          { "name": "BraveTalkDisabled", "type": "DWord", "value": 1 },
+          { "name": "BraveWaybackMachineEnabled", "type": "DWord", "value": 0 },
+          { "name": "BraveP3AEnabled", "type": "DWord", "value": 0 },
+          { "name": "BraveStatsPingEnabled", "type": "DWord", "value": 0 },
+          { "name": "BraveWebDiscoveryEnabled", "type": "DWord", "value": 0 },
+          { "name": "BravePlaylistEnabled", "type": "DWord", "value": 0 },
+          { "name": "ShoppingListEnabled", "type": "DWord", "value": 0 },
+          { "name": "MetricsReportingEnabled", "type": "DWord", "value": 0 },
+          { "name": "WebRtcEventLogCollectionAllowed", "type": "DWord", "value": 0 },
+          { "name": "UrlKeyedAnonymizedDataCollectionEnabled", "type": "DWord", "value": 0 },
+          { "name": "FeedbackSurveysEnabled", "type": "DWord", "value": 0 },
+          { "name": "UserFeedbackAllowed", "type": "DWord", "value": 0 },
+          { "name": "DomainReliabilityAllowed", "type": "DWord", "value": 0 },
+          { "name": "PromotionsEnabled", "type": "DWord", "value": 0 },
+          { "name": "SafeBrowsingSurveysEnabled", "type": "DWord", "value": 0 },
+          {
+            "name": "ExtensionSettings",
+            "type": "Json",
+            "value": {
+              "abehfkkfjlplnjadfcjiflnejblfmmpj": {
+                "installation_mode": "normal_installed",
+                "update_url": "https://clients2.google.com/service/update2/crx"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "32",
+    "name": "Apply Firefox policies",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
+        "values": [
+          { "name": "VisualSearchEnabled", "type": "DWord", "value": 0 },
+          { "name": "IPProtectionAvailable", "type": "DWord", "value": 0 },
+          { "name": "DontCheckDefaultBrowser", "type": "DWord", "value": 1 },
+          { "name": "DisableDefaultBrowserAgent", "type": "DWord", "value": 1 },
+          { "name": "DisableTelemetry", "type": "DWord", "value": 1 },
+          { "name": "DisableFeedbackCommands", "type": "DWord", "value": 1 },
+          { "name": "ManualAppUpdateOnly", "type": "DWord", "value": 1 },
+          { "name": "DisableFirefoxStudies", "type": "DWord", "value": 1 },
+          { "name": "DisableRemoteImprovements", "type": "DWord", "value": 1 },
+          { "name": "OverrideFirstRunPage", "type": "String", "value": "" },
+          { "name": "OverridePostUpdatePage", "type": "String", "value": "" },
+          { "name": "NoDefaultBookmarks", "type": "DWord", "value": 1 },
+          { "name": "NetworkPrediction", "type": "DWord", "value": 0 },
+          {
+            "name": "ExtensionSettings",
+            "type": "Json",
+            "value": {
+              "uBlock0@raymondhill.net": {
+                "installation_mode": "normal_installed",
+                "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
+              },
+              "{f4c9e1d6-6630-4600-ad50-d223eab7f3e7}": {
+                "installation_mode": "normal_installed",
+                "install_url": "https://addons.mozilla.org/firefox/downloads/latest/nord-firefox/latest.xpi"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\UserMessaging",
+        "values": [
+          { "name": "ExtensionRecommendations", "type": "DWord", "value": 0 },
+          { "name": "FeatureRecommendations", "type": "DWord", "value": 0 },
+          { "name": "FirefoxLabs", "type": "DWord", "value": 0 },
+          { "name": "Locked", "type": "DWord", "value": 1 },
+          { "name": "MoreFromMozilla", "type": "DWord", "value": 0 },
+          { "name": "SkipOnboarding", "type": "DWord", "value": 1 },
+          { "name": "UrlbarInterventions", "type": "DWord", "value": 0 },
+          { "name": "WhatsNew", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\SearchEngines",
+        "values": [
+          { "name": "Default", "type": "String", "value": "Google" }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\SearchEngines\\Remove",
+        "values": [
+          { "name": "1", "type": "String", "value": "Bing" },
+          { "name": "2", "type": "String", "value": "Perplexity" },
+          { "name": "3", "type": "String", "value": "Reddit" },
+          { "name": "4", "type": "String", "value": "Wikipedia (en)" },
+          { "name": "5", "type": "String", "value": "eBay" }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxHome",
+        "values": [
+          { "name": "Highlights", "type": "DWord", "value": 0 },
+          { "name": "Locked", "type": "DWord", "value": 1 },
+          { "name": "Pocket", "type": "DWord", "value": 0 },
+          { "name": "Snippets", "type": "DWord", "value": 0 },
+          { "name": "SponsoredPocket", "type": "DWord", "value": 0 },
+          { "name": "SponsoredStories", "type": "DWord", "value": 0 },
+          { "name": "SponsoredTopSites", "type": "DWord", "value": 0 },
+          { "name": "Stories", "type": "DWord", "value": 0 },
+          { "name": "Weather", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxHome\\Widgets",
+        "values": [
+          { "name": "Enabled", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxSuggest",
+        "values": [
+          { "name": "ImproveSuggest", "type": "DWord", "value": 0 },
+          { "name": "SponsoredSuggestions", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "33",
+    "name": "Apply VS Code policies",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\VSCode",
+        "values": [
+          { "name": "UpdateMode", "type": "String", "value": "manual" },
+          { "name": "TelemetryLevel", "type": "String", "value": "off" },
+          { "name": "EnableFeedback", "type": "DWord", "value": 0 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "34",
+    "name": "Apply Microsoft Office policies",
+    "keys": [
+      {
+        "path": "HKCU:\\Software\\Policies\\Microsoft\\office\\common\\clienttelemetry",
+        "values": [
+          { "name": "sendtelemetry", "type": "DWord", "value": 3 }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Policies\\Microsoft\\office\\16.0\\common\\feedback",
+        "values": [
+          { "name": "enabled", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Policies\\Microsoft\\office\\16.0\\common\\privacy",
+        "values": [
+          { "name": "disconnectedstate", "type": "DWord", "value": 2 },
+          { "name": "usercontentdisabled", "type": "DWord", "value": 2 },
+          { "name": "controllerconnectedservicesenabled", "type": "DWord", "value": 2 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "35",
+    "name": "Reduce menu and mouse hover delays",
+    "keys": [
+      {
+        "path": "HKCU:\\Control Panel\\Desktop",
+        "values": [
+          { "name": "MenuShowDelay", "type": "String", "value": "100", "default": "400" }
+        ]
+      },
+      {
+        "path": "HKCU:\\Control Panel\\Mouse",
+        "values": [
+          { "name": "MouseHoverTime", "type": "String", "value": "250", "default": "400" }
+        ]
+      }
+    ]
+  }
+]

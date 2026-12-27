@@ -1,4 +1,4 @@
-param([switch]$Reset)
+param([switch]$Reset, [switch]$Status)
 
 $targets = @(
     '\Microsoft\Office\Office Performance Monitor'
@@ -12,7 +12,21 @@ $targets = @(
     '\Microsoft\Windows\Sustainability\SustainabilityTelemetry'
 )
 
-Write-Host "`n> Scheduled Tasks" -ForegroundColor Blue
+if ($Status) {
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    foreach ($id in $targets) {
+        try {
+            $folder = $scheduler.GetFolder((Split-Path $id))
+            !$folder.GetTask((Split-Path $id -Leaf)).Enabled
+        } catch {
+            # Missing folders and tasks are normal on some Windows editions.
+            if ($_.Exception.GetBaseException().HResult -notin -2147024894,-2147024893) { throw }
+        }
+    }
+    return
+}
+
 $stateDir = Join-Path $env:ProgramData 'windows-config'
 $stateFile = Join-Path $stateDir 'disabled-tasks.txt'
 $saved = @(if (Test-Path -LiteralPath $stateFile) { Get-Content -LiteralPath $stateFile -ErrorAction Stop })

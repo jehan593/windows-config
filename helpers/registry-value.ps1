@@ -4,7 +4,7 @@ function Set-SettingsHomeVisibility {
     # Settings shares one policy string across all hidden pages.
     $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
     $policy = (Get-ItemProperty $key -ErrorAction SilentlyContinue).SettingsPageVisibility
-    if ($policy -and $policy -notlike 'hide:*') { return }
+    if ($policy -and $policy -notlike 'hide:*') { throw 'An existing Settings allowlist controls this page.' }
     $pages = @(($policy -replace '^hide:', '') -split ';' | Where-Object { $_ })
     if ($Reset) {
         if ('home' -notin $pages) { return }
@@ -14,6 +14,7 @@ function Set-SettingsHomeVisibility {
         $pages += 'home'
     }
     if ($pages.Count) {
+        if (!(Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
         Set-ItemProperty $key -Name SettingsPageVisibility -Value ('hide:' + ($pages -join ';')) -Type String
     } elseif ($policy) {
         Remove-ItemProperty $key -Name SettingsPageVisibility
@@ -27,7 +28,7 @@ function ConvertTo-RegistryTypedValue
 {
     param(
         [Parameter(Mandatory)][string]$Type,
-        [Parameter(Mandatory)]$RawValue,
+        [Parameter(Mandatory)][AllowEmptyString()]$RawValue,
         [Parameter(Mandatory)][string]$EntryName
     )
 

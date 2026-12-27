@@ -8,6 +8,8 @@ param(
 $ConfigPath = $env:WINDOWS_CONFIG_PATH
 . "$ConfigPath\helpers\dep-checker.ps1"
 . "$PSScriptRoot\twk\actions.ps1"
+. "$PSScriptRoot\twk\managed.ps1"
+. "$PSScriptRoot\twk\status.ps1"
 . "$PSScriptRoot\twk\tweaks.ps1"
 
 $missingDeps = @(_TestDependencies -Commands "gsudo", "fzf")
@@ -26,7 +28,7 @@ if ($Reset -and $pool.Count -eq 0)
     return
 }
 
-$items = $pool | ForEach-Object { "{0}  {1}" -f $_.Id, $_.Name }
+$items = Get-TwkMenuRows $pool
 $selected = $items | fzf --exact --multi --reverse `
     --header "Windows Tweaks (Tab: multi-select, Enter: $actionLabel)"
 
@@ -49,8 +51,17 @@ if (-not (_Invoke-Confirm "Proceed with $actionLabel? [Y/n]")) {
     return
 }
 
-foreach ($t in $chosen)
+foreach ($t in $chosen | Where-Object { $_.Apply })
 {
     Write-Host "`n[$($t.Id)] $($t.Name)" -ForegroundColor Blue
     if ($Reset) { & $t.Reset } else { & $t.Apply }
+}
+
+# Run all selected managed tweaks in one elevated PowerShell session.
+$managed = @($chosen | Where-Object { !$_.Apply })
+if ($managed.Count) {
+    $options = @('-NoProfile', '-File', "$PSScriptRoot\twk\run-managed.ps1", '-Ids', ($managed.Id -join ','))
+    if ($Reset) { $options += '-Reset' }
+    gsudo.exe pwsh.exe @options
+    if ($LASTEXITCODE) { Write-Warning 'Some tweaks could not be completed.' }
 }

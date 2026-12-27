@@ -1,0 +1,55 @@
+# Run in PowerShell 7 on Windows. Only write to a unique test subtree under HKCU.
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\tools\twk\managed.ps1"
+. "$PSScriptRoot\..\tools\twk\status.ps1"
+. "$PSScriptRoot\..\tools\twk\tweaks.ps1"
+
+$items = Get-TwkTweaks
+if (($items.Id -join ',') -ne ((1..35 | ForEach-Object { '{0:00}' -f $_ }) -join ',')) {
+    throw 'Unexpected or duplicate menu IDs'
+}
+$auto = Get-Content "$PSScriptRoot\..\registry\registry.json" -Raw | ConvertFrom-Json
+$seen = @{}
+foreach ($hive in 'HKLM','HKCU') {
+    foreach ($key in $auto.$hive) {
+        foreach ($v in $key.values) { $seen["$($hive):\$($key.path)|$($v.name)"] = 'setup' }
+    }
+}
+$base = "Software\windows-config-twk-test-$([guid]::NewGuid())"
+try {
+    foreach ($item in $items | Select-Object -Skip 13) {
+        if (!$item.CanReset -or !$item.Preview -or !$item.ResetPreview) { throw "Incomplete $($item.Id)" }
+        if ($item.Id -in '15','16','26') { continue }
+        if (!$item.Keys.Count) { throw "Missing values for $($item.Id)" }
+        $i = 0
+        foreach ($key in $item.Keys) {
+            foreach ($v in $key.values) {
+                $id = "$($key.path)|$($v.name)"
+                if ($seen.ContainsKey($id)) { throw "Duplicate owner for $id" }
+                $seen[$id] = $item.Id
+            }
+            $key.path = "HKCU:\$base\$($item.Id)\$i"
+            if ($item.Id -eq '25') { $key.path += '\InprocServer32' }
+            $i++
+        }
+        if ((Get-TwkStatus $item) -ne 'Not applied') { throw "Initial state $($item.Id)" }
+        Set-TwkRegistry $item.Keys
+        Set-TwkRegistry $item.Keys
+        if ((Get-TwkStatus $item) -ne 'Applied') { throw "Apply failed $($item.Id)" }
+        if ($item.Id -eq '30') {
+            $path = $item.Keys[0].path
+            Set-ItemProperty $path AIModeSettings 42
+            New-ItemProperty $path OtherPolicy -Value 1 -PropertyType DWord | Out-Null
+            if ((Get-TwkStatus $item) -ne 'Partial') { throw 'Partial state missing' }
+        }
+        Set-TwkRegistry $item.Keys -Reset
+        if ((Get-TwkStatus $item) -ne 'Not applied') { throw "Reset failed $($item.Id)" }
+        if ($item.Id -eq '30') {
+            $remaining = Get-ItemProperty $path
+            if ($remaining.OtherPolicy -ne 1 -or $null -ne $remaining.AIModeSettings) { throw 'Incorrect reset scope' }
+        }
+    }
+} finally {
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($base, $false)
+}
+Write-Host 'Menu IDs, ownership, registry apply, rerun, live status and reset passed.'

@@ -1,0 +1,87 @@
+# Compare live configuration, including tweaks applied by earlier setup versions.
+function Get-TwkState([bool[]]$Checks) {
+    if (!$Checks.Count) { return 'Unavailable' }
+    $matched = @($Checks -eq $true).Count
+    if ($matched -eq $Checks.Count) { return 'Applied' }
+    if ($matched) { return 'Partial' }
+    return 'Not applied'
+}
+
+function Get-TwkStatus($Item, $FirewallRules) {
+    $ErrorActionPreference = 'Stop'
+    try {
+        $checks = switch ($Item.Id) {
+            '01' {
+                foreach ($parent in 'Directory','Directory\Background') {
+                    foreach ($verb in 'git_gui','git_shell') {
+                        !(Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\$parent\shell\$verb")
+                    }
+                }
+            }
+            '02' { Test-Path -LiteralPath 'HKLM:\SOFTWARE\Classes\*\shell\EditWithNeovim\command' }
+            '03' {
+                foreach ($parent in 'Directory','Directory\Background') {
+                    Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\$parent\shell\OpenWithOpenCode\command"
+                }
+            }
+            '04' {
+                foreach ($verb in '*\shell\TakeOwnership','Directory\shell\TakeOwnership','Drive\shell\runas') {
+                    Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\$verb\command"
+                }
+            }
+            '05' {
+                foreach ($verb in '01Allow','02Block','03Remove') {
+                    Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\exefile\shell\RegtwkFirewall\shell\$verb\command"
+                }
+            }
+            '15' {
+                $service = Get-Service -Name DiagTrack
+                if ($service.StartType -ne 'Disabled') { return 'Not applied' }
+                if ($service.Status -ne 'Stopped') { return 'Partial' }
+                return 'Applied'
+            }
+            '16' { & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Status }
+            '26' {
+                $path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+                if (!(Test-Path $path)) { return 'Not applied' }
+                $policy = (Get-Item $path).GetValue('SettingsPageVisibility')
+                if ($policy -and $policy -notlike 'hide:*') { return 'Unavailable' }
+                'home' -in (($policy -replace '^hide:', '') -split ';')
+            }
+            default {
+                if ($Item.Id -in '06','07','08','09') { return 'Action' }
+                if ($Item.Id -in '10','11','12','13') {
+                    if ($null -eq $FirewallRules) { return 'Unknown' }
+                    $app = @('FDM','OVD','Firefox','MullvadBrowser')[[int]$Item.Id - 10]
+                    $rules = @($FirewallRules | Where-Object Grouping -eq "twk-$app-Loopback")
+                    if (!$rules.Count) { return 'Not applied' }
+                    $groups = @($rules | Group-Object ApplicationName)
+                    if ($app -eq 'OVD' -and $groups.Count -lt 5) { return 'Partial' }
+                    foreach ($group in $groups) {
+                        $active = @($group.Group | Where-Object { $_.Enabled -and $_.Action -eq 0 })
+                        if (1 -notin $active.Direction -or 2 -notin $active.Direction) { return 'Partial' }
+                    }
+                    return 'Applied'
+                }
+                foreach ($group in $Item.Keys) {
+                    $key = if (Test-Path -LiteralPath $group.path) { Get-Item -LiteralPath $group.path }
+                    foreach ($entry in $group.values) { Test-TwkValue $key $entry }
+                }
+            }
+        }
+        Get-TwkState @($checks)
+    } catch {
+        Write-Verbose "Unable to check $($Item.Name) - $_"
+        'Unknown'
+    }
+}
+
+function Get-TwkMenuRows($Items) {
+    try {
+        $rules = @((New-Object -ComObject HNetCfg.FwPolicy2).Rules | Where-Object Grouping -like 'twk-*-Loopback')
+    } catch { $rules = $null }
+    foreach ($item in $Items) {
+        $state = Get-TwkStatus $item $rules
+        '{0}  {1,-13}  {2}' -f $item.Id, "[$state]", $item.Name
+    }
+}

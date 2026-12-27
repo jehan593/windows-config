@@ -100,5 +100,6 @@ function Get-TwkTweaks
             ResetPreview=@('Remove only the twk Mullvad Browser firewall rules. Direct connections may resume.')
             Apply={ Set-BrowserFirewall MullvadBrowser }; Reset={ Set-BrowserFirewall MullvadBrowser -Restore }
         }
+        Get-ManagedTweaks
     )
 }

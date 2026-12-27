@@ -315,22 +315,11 @@ foreach ($hive in $RegistryHives) {
     }
 }
 
-# Enable Num Lock at sign-in and for the current user.
-foreach ($keyboard in 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard', 'HKCU:\Control Panel\Keyboard') {
-    Set-RegistryValues -RegPath $keyboard -Values @(
-        @{ name = 'InitialKeyboardIndicators'; type = 'String'; value = '2' }
-    )
-}
-
 # Delivery Optimization stores the peer sharing toggle under Network Service.
 Set-RegistryValues -RegPath 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Values @(
     @{ name = 'DownloadMode'; type = 'DWord'; value = 0 }
 )
 
-Set-SettingsHomeVisibility
-Set-Service -Name DiagTrack -StartupType Disabled
-Stop-Service -Name DiagTrack
-& "$ConfigPath\helpers\scheduled-tasks.ps1"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1"
 
 Set-MpPreference -SubmitSamplesConsent 2
