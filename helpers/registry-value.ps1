@@ -1,23 +1,28 @@
 function Set-SettingsHomeVisibility {
     param([switch]$Reset)
 
-    # Settings shares one policy string across all hidden pages.
-    $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
-    $policy = (Get-ItemProperty $key -ErrorAction SilentlyContinue).SettingsPageVisibility
-    if ($policy -and $policy -notlike 'hide:*') { throw 'An existing Settings allowlist controls this page.' }
-    $pages = @(($policy -replace '^hide:', '') -split ';' | Where-Object { $_ })
-    if ($Reset) {
-        if ('home' -notin $pages) { return }
-        $pages = @($pages -ne 'home')
-    } else {
-        if ('home' -in $pages) { return }
-        $pages += 'home'
-    }
-    if ($pages.Count) {
-        if (!(Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
-        Set-ItemProperty $key -Name SettingsPageVisibility -Value ('hide:' + ($pages -join ';')) -Type String
-    } elseif ($policy) {
-        Remove-ItemProperty $key -Name SettingsPageVisibility
+    $hives = if ($Reset) { 'HKLM','HKCU' } else { 'HKLM' }
+    foreach ($hive in $hives) {
+        $key = "$($hive):\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer"
+        $policy = (Get-ItemProperty $key -ErrorAction SilentlyContinue).SettingsPageVisibility
+        if ($policy -and $policy -notlike 'hide:*') {
+            if ($Reset) { continue }
+            throw 'An existing Settings allowlist controls this page.'
+        }
+        $pages = @(($policy -replace '^hide:', '') -split ';' | Where-Object { $_ })
+        if ($Reset) {
+            if ('home' -notin $pages) { continue }
+            $pages = @($pages -ne 'home')
+        } else {
+            if ('home' -in $pages) { continue }
+            $pages += 'home'
+        }
+        if ($pages.Count) {
+            if (!(Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+            Set-ItemProperty $key -Name SettingsPageVisibility -Value ('hide:' + ($pages -join ';')) -Type String
+        } else {
+            Remove-ItemProperty $key -Name SettingsPageVisibility
+        }
     }
 }
 

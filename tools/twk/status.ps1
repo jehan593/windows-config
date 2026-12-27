@@ -46,11 +46,13 @@ function Get-TwkStatus($Item, $FirewallRules) {
             }
             '16' { & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Status }
             '26' {
-                $path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
-                if (!(Test-Path $path)) { return 'Not applied' }
-                $policy = (Get-Item $path).GetValue('SettingsPageVisibility')
-                if ($policy -and $policy -notlike 'hide:*') { return 'Unavailable' }
-                'home' -in (($policy -replace '^hide:', '') -split ';')
+                foreach ($hive in 'HKLM','HKCU') {
+                    $path = "$($hive):\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer"
+                    if (!(Test-Path $path)) { continue }
+                    $policy = (Get-Item $path).GetValue('SettingsPageVisibility')
+                    if ($policy -like 'hide:*' -and 'home' -in ($policy.Substring(5) -split ';')) { return 'Applied' }
+                }
+                return 'Not applied'
             }
             default {
                 if (Test-TwkAction $Item) { return 'Action' }
