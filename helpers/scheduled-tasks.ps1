@@ -9,13 +9,7 @@ $targets = @(
     '\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload'
     '\Microsoft\Windows\Maps\MapsToastTask'
     '\Microsoft\Windows\PerformanceTrace\ShowFeedbackToast'
-    '\Microsoft\Windows\Shell\FamilySafetyMonitor'
-    '\Microsoft\Windows\Shell\FamilySafetyRefreshTask'
-    '\Microsoft\Windows\Shell\ThemesSyncedImageDownload'
     '\Microsoft\Windows\Sustainability\SustainabilityTelemetry'
-    '\Microsoft\Windows\Work Folders\Work Folders Logon Synchronization'
-    '\Microsoft\Windows\Work Folders\Work Folders Maintenance Work'
-    '\Microsoft\XblGameSave\XblGameSaveTask'
 )
 
 Write-Host "`n> Scheduled Tasks" -ForegroundColor Blue
