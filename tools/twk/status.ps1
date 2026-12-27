@@ -8,7 +8,7 @@ function Get-TwkState([bool[]]$Checks) {
 }
 
 function Test-TwkAction($Item) {
-    $Item.Id -in '06','07','08','09'
+    $Item.Id -in '01','02','03','04'
 }
 
 function Test-MenuCommands($Verbs) {
@@ -21,17 +21,17 @@ function Get-TwkStatus($Item, $FirewallRules) {
     $ErrorActionPreference = 'Stop'
     try {
         $checks = switch ($Item.Id) {
-            '01' {
+            '05' {
                 foreach ($parent in 'Directory','Directory\Background') {
                     foreach ($verb in 'git_gui','git_shell') {
                         !(Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\$parent\shell\$verb")
                     }
                 }
             }
-            '02' { Test-MenuCommands '*\shell\EditWithNeovim' }
-            '03' { Test-MenuCommands 'Directory\shell\OpenWithOpenCode','Directory\Background\shell\OpenWithOpenCode' }
-            '04' { Test-MenuCommands '*\shell\TakeOwnership','Directory\shell\TakeOwnership','Drive\shell\runas' }
-            '05' {
+            '06' { Test-MenuCommands '*\shell\EditWithNeovim' }
+            '07' { Test-MenuCommands 'Directory\shell\OpenWithOpenCode','Directory\Background\shell\OpenWithOpenCode' }
+            '08' { Test-MenuCommands '*\shell\TakeOwnership','Directory\shell\TakeOwnership','Drive\shell\runas' }
+            '09' {
                 $menu = 'exefile\shell\RegtwkFirewall\shell'
                 Test-MenuCommands "$menu\01Allow","$menu\02Block","$menu\03Remove"
             }

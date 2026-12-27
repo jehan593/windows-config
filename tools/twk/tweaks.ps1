@@ -6,58 +6,58 @@ function Get-TwkTweaks
 {
     return @(
         [pscustomobject]@{
-            Id='01'; Name='Remove Git GUI & Bash Here from Context Menu'; CanReset=$false
-            Preview=@('Remove Git GUI and Git Bash from folder and background menus. No undo in twk.')
-            ResetPreview=@('No reset available.')
-            Apply={ _Apply_RemoveGitContextMenu }; Reset=$null
-        }
-        [pscustomobject]@{
-            Id='02'; Name="Add 'Edit with Neovim' to File Context Menu"; CanReset=$true
-            Preview=@('Open files in Neovim through Windows Terminal from the right-click menu.')
-            ResetPreview=@('Remove Edit with Neovim from the file menu.')
-            Apply={ _Apply_EditWithNeovim }; Reset={ _Reset_EditWithNeovim }
-        }
-        [pscustomobject]@{
-            Id='03'; Name="Add 'Open with Opencode' to Folder Context Menu"; CanReset=$true
-            Preview=@('Replace OpenCode shortcuts on folders and folder backgrounds. Open in Windows Terminal.')
-            ResetPreview=@('Remove OpenCode shortcuts from folders and folder backgrounds.')
-            Apply={ Set-OpenCodeMenu }; Reset={ Set-OpenCodeMenu -Reset }
-        }
-        [pscustomobject]@{
-            Id='04'; Name="Add 'Take Ownership' to Context Menu"; CanReset=$true
-            Preview=@('Add Take Ownership to file, folder and drive menus. Replace existing ownership and runas entries.', 'Permissions change only when you use the shortcut.')
-            ResetPreview=@('Remove Take Ownership and related runas entries. File permissions stay unchanged.')
-            Apply={ Set-TakeOwnershipMenu }; Reset={ Set-TakeOwnershipMenu -Reset }
-        }
-        [pscustomobject]@{
-            Id='05'; Name="Add 'Windows Firewall' to Context Menu"; CanReset=$true
-            Preview=@('Add Allow, Block and Remove firewall commands to the .exe menu.', 'Replace older twk and Winhance firewall menus.')
-            ResetPreview=@('Remove twk and Winhance firewall menus. Existing firewall rules stay in place.')
-            Apply={ Set-FirewallMenu }; Reset={ Set-FirewallMenu -Reset }
-        }
-        [pscustomobject]@{
-            Id='06'; Name='DISM Component Cleanup (ResetBase)'; CanReset=$false
+            Id='01'; Name='DISM Component Cleanup (ResetBase)'; CanReset=$false
             Preview=@('Run DISM component cleanup with /ResetBase.', 'You won''t be able to uninstall existing Windows updates.')
             ResetPreview=@('No reset available.')
             Apply={ _Apply_CleanupImage }; Reset=$null
         }
         [pscustomobject]@{
-            Id='07'; Name='Repair System Image + SFC Scan'; CanReset=$false
+            Id='02'; Name='Repair System Image + SFC Scan'; CanReset=$false
             Preview=@('Repair the Windows image with DISM. If successful, run SFC to repair system files.')
             ResetPreview=@('No reset available.')
             Apply={ _Apply_RepairImageAndSfc }; Reset=$null
         }
         [pscustomobject]@{
-            Id='08'; Name='Clear Icon Cache'; CanReset=$false
+            Id='03'; Name='Clear Icon Cache'; CanReset=$false
             Preview=@('Close Explorer windows, delete the icon cache and restart Explorer.')
             ResetPreview=@('No reset available.')
             Apply={ _Apply_ClearIconCache }; Reset=$null
         }
         [pscustomobject]@{
-            Id='09'; Name='Repair Codex CLI command (WinGet)'; CanReset=$false
+            Id='04'; Name='Repair Codex CLI command (WinGet)'; CanReset=$false
             Preview=@('Recreate the Codex CLI link from the installed WinGet package.', 'Keep working links and regular files.')
             ResetPreview=@('No reset available.')
             Apply={ Repair-CodexWinGetLink }; Reset=$null
+        }
+        [pscustomobject]@{
+            Id='05'; Name='Remove Git GUI & Bash Here from Context Menu'; CanReset=$false
+            Preview=@('Remove Git GUI and Git Bash from folder and background menus. No undo in twk.')
+            ResetPreview=@('No reset available.')
+            Apply={ _Apply_RemoveGitContextMenu }; Reset=$null
+        }
+        [pscustomobject]@{
+            Id='06'; Name="Add 'Edit with Neovim' to File Context Menu"; CanReset=$true
+            Preview=@('Open files in Neovim through Windows Terminal from the right-click menu.')
+            ResetPreview=@('Remove Edit with Neovim from the file menu.')
+            Apply={ _Apply_EditWithNeovim }; Reset={ _Reset_EditWithNeovim }
+        }
+        [pscustomobject]@{
+            Id='07'; Name="Add 'Open with Opencode' to Folder Context Menu"; CanReset=$true
+            Preview=@('Replace OpenCode shortcuts on folders and folder backgrounds. Open in Windows Terminal.')
+            ResetPreview=@('Remove OpenCode shortcuts from folders and folder backgrounds.')
+            Apply={ Set-OpenCodeMenu }; Reset={ Set-OpenCodeMenu -Reset }
+        }
+        [pscustomobject]@{
+            Id='08'; Name="Add 'Take Ownership' to Context Menu"; CanReset=$true
+            Preview=@('Add Take Ownership to file, folder and drive menus. Replace existing ownership and runas entries.', 'Permissions change only when you use the shortcut.')
+            ResetPreview=@('Remove Take Ownership and related runas entries. File permissions stay unchanged.')
+            Apply={ Set-TakeOwnershipMenu }; Reset={ Set-TakeOwnershipMenu -Reset }
+        }
+        [pscustomobject]@{
+            Id='09'; Name="Add 'Windows Firewall' to Context Menu"; CanReset=$true
+            Preview=@('Add Allow, Block and Remove firewall commands to the .exe menu.', 'Replace older twk and Winhance firewall menus.')
+            ResetPreview=@('Remove twk and Winhance firewall menus. Existing firewall rules stay in place.')
+            Apply={ Set-FirewallMenu }; Reset={ Set-FirewallMenu -Reset }
         }
         [pscustomobject]@{
             Id='10'; Name='Restrict FDM to local proxies (Windows Firewall)'; CanReset=$true

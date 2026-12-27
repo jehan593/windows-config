@@ -23,7 +23,7 @@ $actionLabel = if ($Reset) { 'reset' } else { 'apply' }
 $pool = if ($Reset) {
     Get-TwkTweaks | Where-Object { $_.CanReset }
 } else {
-    Get-TwkTweaks | Sort-Object -Stable { !(Test-TwkAction $_) }
+    Get-TwkTweaks
 }
 
 if ($Reset -and $pool.Count -eq 0)

@@ -14,7 +14,7 @@ My personal Windows setup — install everything, reset everything.
   - [`gitget`](tools/gitget.md) — track GitHub repos and install their Windows releases
   - `twk` — select optional tweaks with Tab, then press Enter to preview and confirm. Use `twk -r` to reset selected tweaks.
     - Status reflects local configuration when the menu opens. Partial means only some settings match. Action is a one-time operation.
-    - Select 09 to repair a missing or broken Codex CLI symlink after a WinGet update.
+    - Select 04 to repair a missing or broken Codex CLI symlink after a WinGet update.
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile
 - **Setup preferences** — `registry/registry.json` is applied by setup and reverted by reset.
