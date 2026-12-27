@@ -42,7 +42,7 @@ function Get-TwkStatus($Item, $FirewallRules) {
                 return 'Applied'
             }
             '16' { & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Status }
-            '26' {
+            '24' {
                 foreach ($hive in 'HKLM','HKCU') {
                     $path = "$($hive):\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer"
                     if (!(Test-Path $path)) { continue }

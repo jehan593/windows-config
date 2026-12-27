@@ -57,9 +57,9 @@ function Invoke-ManagedTweak($Item, [switch]$Reset) {
             }
         }
         '16' { & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Reset:$Reset }
-        '26' { Set-SettingsHomeVisibility -Reset:$Reset }
+        '24' { Set-SettingsHomeVisibility -Reset:$Reset }
         default {
-            if ($Item.Id -eq '39') {
+            if ($Item.Id -eq '37') {
                 $mode = if ($Reset) { 'on' } else { 'off' }
                 powercfg.exe /hibernate $mode
                 if ($LASTEXITCODE) { throw "powercfg failed with exit code $LASTEXITCODE" }
