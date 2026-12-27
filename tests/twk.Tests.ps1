@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\tools\twk\tweaks.ps1"
 
 $items = Get-TwkTweaks
-if (($items.Id -join ',') -ne ((1..48 | ForEach-Object { '{0:00}' -f $_ }) -join ',')) {
+if (($items.Id -join ',') -ne ((1..49 | ForEach-Object { '{0:00}' -f $_ }) -join ',')) {
     throw 'Unexpected or duplicate menu IDs'
 }
 $auto = Get-Content "$PSScriptRoot\..\registry\registry.json" -Raw | ConvertFrom-Json

@@ -712,5 +712,19 @@
       { "name": "WSAIFabricSvc", "start": "Disabled", "default": "Manual" }
     ],
     "keys": []
+  },
+  {
+    "id": "49",
+    "name": "Block Windows apps from using on-device text and image generation",
+    "preview": ["Deny Windows apps access to on-device text and image generation by default. Per-app policies take precedence. Cloud AI is unaffected."],
+    "resetPreview": "Remove the default app restriction without changing individual app policies or privacy preferences.",
+    "keys": [
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
+        "values": [
+          { "name": "LetAppsAccessSystemAIModels", "type": "DWord", "value": 2 }
+        ]
+      }
+    ]
   }
 ]

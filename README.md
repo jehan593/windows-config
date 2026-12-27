@@ -18,7 +18,7 @@ My personal Windows setup — install everything, reset everything.
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile
 - **Setup preferences** — `registry/registry.json` is applied by setup and reverted by reset.
-- **Optional tweaks** — entries 14–48 in `tools/twk/managed.json` are independent of setup and reset. Use `twk -r` before removing the tools if you want to undo them. Reset uses the listed defaults even if you edited the settings manually.
+- **Optional tweaks** — entries 14–49 in `tools/twk/managed.json` are independent of setup and reset. Use `twk -r` before removing the tools if you want to undo them. Reset uses the listed defaults even if you edited the settings manually.
 - Entries 34–48 are based on [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). They preserve saved folder views and installed apps. Entry 40 disables Internet Connection Sharing, which can break mobile hotspot. Service startup changes take full effect after a restart.
 
 ## Requirements
