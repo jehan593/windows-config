@@ -716,5 +716,15 @@
         ]
       }
     ]
+  },
+  {
+    "id": "50",
+    "name": "Disable Windows AI Components Host",
+    "preview": ["Disable WSAIFabricSvc at startup. Keep all packages installed. Restart if the service is running."],
+    "resetPreview": "Set Windows AI Components Host to Manual so Windows can start it on demand.",
+    "services": [
+      { "name": "WSAIFabricSvc", "start": "Disabled", "default": "Manual" }
+    ],
+    "keys": []
   }
 ]
