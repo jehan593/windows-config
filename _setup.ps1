@@ -320,6 +320,14 @@ Set-RegistryValues -RegPath 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Wi
     @{ name = 'DownloadMode'; type = 'DWord'; value = 0 }
 )
 
+# Interface type 71 is Wi-Fi. Windows rejects unsupported adapters and policy-blocked changes.
+foreach ($adapter in Get-NetAdapter -Physical | Where-Object InterfaceType -eq 71) {
+    netsh.exe wlan set randomization enabled=yes "interface=$($adapter.Name)" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Could not enable random hardware addresses on $($adapter.Name)."
+    }
+}
+
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1"
 
 Set-MpPreference -SubmitSamplesConsent 2
