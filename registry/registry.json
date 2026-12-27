@@ -3,7 +3,8 @@
     {
       "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
       "values": [
-        { "name": "LetAppsGetDiagnosticInfo", "type": "DWord", "value": 2 }
+        { "name": "LetAppsGetDiagnosticInfo", "type": "DWord", "value": 2 },
+        { "name": "LetAppsAccessAccountInfo", "type": "DWord", "value": 2 }
       ]
     },
     {
@@ -274,6 +275,31 @@
     }
   ],
   "HKCU": [
+    {
+      "path": "Software\\Microsoft\\InputPersonalization",
+      "values": [
+        { "name": "RestrictImplicitInkCollection", "type": "DWord", "value": 1 },
+        { "name": "RestrictImplicitTextCollection", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "path": "Software\\Microsoft\\InputPersonalization\\TrainedDataStore",
+      "values": [
+        { "name": "HarvestContacts", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "Software\\Microsoft\\Personalization\\Settings",
+      "values": [
+        { "name": "AcceptedPrivacyPolicy", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "Software\\Microsoft\\Input\\Settings",
+      "values": [
+        { "name": "InsightsEnabled", "type": "DWord", "value": 0 }
+      ]
+    },
     {
       "path": "Console\\%%Startup",
       "values": [
