@@ -2,6 +2,8 @@
   {
     "id": "14",
     "name": "Disable Windows Update automatic reboots",
+    "preview": ["Block automatic restarts for scheduled updates while signed in. Disable update wake-ups."],
+    "resetPreview": "Remove the Windows Update restart and wake-up policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
@@ -15,16 +17,22 @@
   {
     "id": "15",
     "name": "Disable Connected User Experiences and Telemetry",
+    "preview": ["Stop the Windows telemetry service (DiagTrack) and disable startup."],
+    "resetPreview": "Set DiagTrack to Automatic and start it now.",
     "keys": []
   },
   {
     "id": "16",
     "name": "Disable telemetry and feedback scheduled tasks",
+    "preview": ["Disable up to 9 tasks for usage reporting, feedback, Maps and Office performance.", "Record only tasks that were enabled."],
+    "resetPreview": "Re-enable only the scheduled tasks previously disabled by windows-config.",
     "keys": []
   },
   {
     "id": "17",
     "name": "Restrict Windows diagnostic data and feedback",
+    "preview": ["Limit Windows diagnostic data to Required and stop feedback prompts."],
+    "resetPreview": "Remove the diagnostic data limit and feedback prompt policy.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
@@ -38,6 +46,8 @@
   {
     "id": "18",
     "name": "Block App diagnostics access",
+    "preview": ["Prevent Windows apps from reading diagnostic information about other apps. Lock the setting."],
+    "resetPreview": "Remove the App diagnostics restriction so users can choose access again.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
@@ -50,6 +60,8 @@
   {
     "id": "19",
     "name": "Block Account info access",
+    "preview": ["Block Windows apps from accessing account information. Lock the setting."],
+    "resetPreview": "Remove the Account info restriction so users can choose access again.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
@@ -62,6 +74,8 @@
   {
     "id": "20",
     "name": "Disable online speech recognition",
+    "preview": ["Block online speech recognition, including cloud-based dictation."],
+    "resetPreview": "Remove the online speech recognition restriction.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\InputPersonalization",
@@ -74,6 +88,8 @@
   {
     "id": "21",
     "name": "Disable Windows Recall snapshots",
+    "preview": ["Prevent Windows Recall from saving new snapshots."],
+    "resetPreview": "Remove the policy blocking new Recall snapshots.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
@@ -86,6 +102,8 @@
   {
     "id": "22",
     "name": "Disable Windows advertising, online tips and tailored experiences",
+    "preview": ["Turn off the advertising ID, online tips and personalization based on diagnostic data."],
+    "resetPreview": "Remove restrictions on advertising ID, online tips and personalized recommendations.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
@@ -110,6 +128,8 @@
   {
     "id": "23",
     "name": "Disable cloud search and search highlights",
+    "preview": ["Block cloud results in Windows Search and turn off search highlights."],
+    "resetPreview": "Remove the cloud search and search highlights policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
@@ -123,6 +143,8 @@
   {
     "id": "24",
     "name": "Disable cross-device clipboard",
+    "preview": ["Block clipboard syncing between devices. Local copy and paste still work."],
+    "resetPreview": "Remove the cross-device clipboard restriction.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
@@ -135,6 +157,8 @@
   {
     "id": "25",
     "name": "Restore classic Windows context menu",
+    "preview": ["Show the classic right-click menu by default in Explorer."],
+    "resetPreview": "Remove the classic menu overrides and restore the standard Explorer menu.",
     "keys": [
       {
         "path": "HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
@@ -153,11 +177,15 @@
   {
     "id": "26",
     "name": "Hide Settings Home page",
+    "preview": ["Hide the Home page in Windows Settings. Leave other pages unchanged."],
+    "resetPreview": "Show the Settings Home page again. Leave other pages unchanged.",
     "keys": []
   },
   {
     "id": "27",
     "name": "Hide Explorer Home and Gallery",
+    "preview": ["Hide Home and Gallery from the Explorer sidebar."],
+    "resetPreview": "Remove the Explorer sidebar overrides for Home and Gallery.",
     "keys": [
       {
         "path": "HKCU:\\Software\\Classes\\CLSID\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}",
@@ -176,6 +204,8 @@
   {
     "id": "28",
     "name": "Reduce startup app delay",
+    "preview": ["Set the startup app delay to 1 ms and skip waiting for the system to become idle."],
+    "resetPreview": "Remove both startup delay overrides and let Windows control timing.",
     "keys": [
       {
         "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
@@ -189,6 +219,8 @@
   {
     "id": "29",
     "name": "Enable Num Lock at startup",
+    "preview": ["Turn on Num Lock at sign-in and for the current user."],
+    "resetPreview": "Turn off Num Lock at sign-in and for the current user.",
     "keys": [
       {
         "path": "Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\Keyboard",
@@ -207,6 +239,8 @@
   {
     "id": "30",
     "name": "Apply Chrome policies",
+    "preview": ["Chrome will block Gemini, AI tools, suggestions, Shopping List and search content sharing.", "Limit usage reporting, surveys, promotions and default browser prompts.", "Set secure DNS to automatic and install the Nord theme."],
+    "resetPreview": "Remove Chrome policies for AI, suggestions, reporting, promotions, secure DNS and Nord.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
@@ -251,6 +285,8 @@
   {
     "id": "31",
     "name": "Apply Brave policies",
+    "preview": ["Brave will disable Leo, AI tools, Rewards, Wallet, VPN, Tor, News, Talk and Playlist.", "Disable Web Discovery, Wayback Machine and Shopping List.", "Limit reporting, surveys, promotions and default browser prompts. Install Nord."],
+    "resetPreview": "Remove Brave feature, reporting, promotion and Nord theme policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\BraveSoftware\\Brave",
@@ -296,6 +332,8 @@
   {
     "id": "32",
     "name": "Apply Firefox policies",
+    "preview": ["Set Firefox to manual updates and Google search. Install uBlock Origin and Nord.", "Remove Bing, Perplexity, Reddit, Wikipedia and eBay from the search engine list.", "Disable telemetry, studies, prompts, network prediction, visual search and IP protection.", "Limit Firefox Home content, onboarding and sponsored suggestions."],
+    "resetPreview": "Remove Firefox update, search, privacy, Home, messaging and extension policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
@@ -390,6 +428,8 @@
   {
     "id": "33",
     "name": "Apply VS Code policies",
+    "preview": ["Set VS Code updates to manual. Disable telemetry and feedback. Extension updates stay unchanged."],
+    "resetPreview": "Remove VS Code update, telemetry and feedback policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\VSCode",
@@ -404,6 +444,8 @@
   {
     "id": "34",
     "name": "Apply Microsoft Office policies",
+    "preview": ["Restrict Office diagnostics, feedback, online content analysis and connected experiences."],
+    "resetPreview": "Remove Office diagnostic, feedback and connected experience policies.",
     "keys": [
       {
         "path": "HKCU:\\Software\\Policies\\Microsoft\\office\\common\\clienttelemetry",
@@ -430,6 +472,8 @@
   {
     "id": "35",
     "name": "Reduce menu and mouse hover delays",
+    "preview": ["Set menu delay to 100 ms and mouse hover delay to 250 ms."],
+    "resetPreview": "Set both menu and mouse hover delays to 400 ms.",
     "keys": [
       {
         "path": "HKCU:\\Control Panel\\Desktop",

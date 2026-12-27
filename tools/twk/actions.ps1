@@ -12,12 +12,19 @@ function _Invoke-Confirm([string]$Prompt)
 function _Show-Preview([object[]]$Items, [switch]$IsReset)
 {
     $label = if ($IsReset) { "Reset" } else { "Apply" }
-    Write-Host "`n$label preview:" -ForegroundColor Blue
+    Write-Host "`n$label preview ($($Items.Count) selected)" -ForegroundColor Cyan
     foreach ($t in $Items)
     {
-        Write-Host "`n  [$($t.Id)] $($t.Name)" -ForegroundColor Cyan
-        $lines = if ($IsReset) { $t.ResetPreview } else { $t.Preview }
-        foreach ($line in @($lines)) { Write-Host "    - $line" -ForegroundColor DarkGray }
+        $lines = @(if ($IsReset) { $t.ResetPreview } else { $t.Preview })
+        Write-Host "  [$($t.Id)] " -ForegroundColor Cyan -NoNewline
+        Write-Host $lines[0]
+        foreach ($line in $lines | Select-Object -Skip 1) { Write-Host "       $line" }
+    }
+    if ($IsReset -and ($Items | Where-Object { $_.Keys.Count })) {
+        Write-Host '  Reset also affects manual edits to these registry values.' -ForegroundColor Yellow
+    }
+    if (!$IsReset -and ($Items.Id -match '^1[0-3]$')) {
+        Write-Host '  Firewall rules cover inbound and outbound traffic on all profiles. System DNS is unchanged.' -ForegroundColor Yellow
     }
     Write-Host ""
 }

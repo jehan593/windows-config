@@ -7,6 +7,10 @@ function Get-TwkState([bool[]]$Checks) {
     return 'Not applied'
 }
 
+function Test-TwkAction($Item) {
+    $Item.Id -in '06','07','08','09'
+}
+
 function Get-TwkStatus($Item, $FirewallRules) {
     $ErrorActionPreference = 'Stop'
     try {
@@ -49,7 +53,7 @@ function Get-TwkStatus($Item, $FirewallRules) {
                 'home' -in (($policy -replace '^hide:', '') -split ';')
             }
             default {
-                if ($Item.Id -in '06','07','08','09') { return 'Action' }
+                if (Test-TwkAction $Item) { return 'Action' }
                 if ($Item.Id -in '10','11','12','13') {
                     if ($null -eq $FirewallRules) { return 'Unknown' }
                     $app = @('FDM','OVD','Firefox','MullvadBrowser')[[int]$Item.Id - 10]

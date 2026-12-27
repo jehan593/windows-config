@@ -20,7 +20,11 @@ if ($missingDeps.Count -gt 0)
 }
 
 $actionLabel = if ($Reset) { 'reset' } else { 'apply' }
-$pool = if ($Reset) { @(Get-TwkTweaks | Where-Object { $_.CanReset }) } else { @(Get-TwkTweaks) }
+$pool = if ($Reset) {
+    Get-TwkTweaks | Where-Object { $_.CanReset }
+} else {
+    Get-TwkTweaks | Sort-Object -Stable { !(Test-TwkAction $_) }
+}
 
 if ($Reset -and $pool.Count -eq 0)
 {
@@ -34,13 +38,8 @@ $selected = $items | fzf --exact --multi --reverse `
 
 if (-not $selected) { return }
 
-$chosen = @()
-foreach ($line in @($selected))
-{
-    $id = ($line -split '\s+', 2)[0]
-    $match = $pool | Where-Object { $_.Id -eq $id } | Select-Object -First 1
-    if ($match) { $chosen += $match }
-}
+$selectedIds = foreach ($line in $selected) { ($line -split '\s+', 2)[0] }
+$chosen = @($pool | Where-Object { $_.Id -in $selectedIds })
 
 if ($chosen.Count -eq 0) { return }
 

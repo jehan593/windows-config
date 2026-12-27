@@ -3,30 +3,9 @@
 function Get-ManagedTweaks {
     $items = Get-Content "$PSScriptRoot\managed.json" -Raw | ConvertFrom-Json
     foreach ($item in $items) {
-        $preview = switch ($item.id) {
-            '15' { 'Stop DiagTrack and disable its startup.' }
-            '16' { 'Disable nine optional telemetry, feedback, Maps and Office tasks. Track previously enabled tasks for reset.' }
-            '26' { 'Hide Home while preserving other hidden Settings pages.' }
-            default {
-                foreach ($key in $item.keys) {
-                    $values = foreach ($v in $key.values) {
-                        if ($v.type -eq 'Json') { "$($v.name) (JSON)" } else { "$($v.name)=$($v.value)" }
-                    }
-                    "$($key.path)  $($values -join ', ')"
-                }
-            }
-        }
-        $undo = switch ($item.id) {
-            '15' { 'Set DiagTrack startup to Automatic and start the service.' }
-            '16' { 'Enable only tasks recorded by windows-config.' }
-            '26' { 'Remove Home from the list of hidden Settings pages.' }
-            '29' { 'Set Num Lock to off for sign-in and the current user.' }
-            '35' { 'Restore the menu and mouse hover delays to 400 ms.' }
-            default { 'Remove the registry values listed for this tweak, including manual changes.' }
-        }
         [pscustomobject]@{
             Id=$item.id; Name=$item.name; CanReset=$true; Keys=$item.keys
-            Preview=@($preview); ResetPreview=@($undo)
+            Preview=$item.preview; ResetPreview=@($item.resetPreview)
         }
     }
 }
