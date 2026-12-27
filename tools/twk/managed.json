@@ -211,8 +211,8 @@
   {
     "id": "28",
     "name": "Apply Chrome policies",
-    "preview": ["Chrome will block Gemini, AI tools, suggestions, Shopping List and search content sharing.", "Limit usage reporting, surveys, promotions and default browser prompts.", "Set secure DNS to automatic and install the Nord theme."],
-    "resetPreview": "Remove Chrome policies for AI, suggestions, reporting, promotions, secure DNS and Nord.",
+    "preview": ["Chrome will block Gemini, AI tools, suggestions, Shopping List and search content sharing.", "Limit usage reporting, surveys, promotions and default browser prompts.", "Set secure DNS to automatic. Install Nord and uBlock Origin Lite. Use Complete filtering and pin uBlock Origin Lite by default."],
+    "resetPreview": "Remove Chrome policies for AI, suggestions, reporting, promotions, secure DNS, Nord and uBlock Origin Lite.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
@@ -247,9 +247,20 @@
               "abehfkkfjlplnjadfcjiflnejblfmmpj": {
                 "installation_mode": "normal_installed",
                 "update_url": "https://clients2.google.com/service/update2/crx"
+              },
+              "ddkjiahejlhfcafbddmgiahcphecmpfh": {
+                "installation_mode": "normal_installed",
+                "toolbar_pin": "default_pinned",
+                "update_url": "https://clients2.google.com/service/update2/crx"
               }
             }
           }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome\\3rdparty\\extensions\\ddkjiahejlhfcafbddmgiahcphecmpfh\\policy",
+        "values": [
+          { "name": "defaultFiltering", "type": "String", "value": "complete" }
         ]
       }
     ]
