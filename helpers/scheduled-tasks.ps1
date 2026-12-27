@@ -41,15 +41,15 @@ foreach ($task in Get-ScheduledTask) {
             if ($id -notin $saved) { continue }
             Enable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
             $saved = @($saved | Where-Object { $_ -ne $id })
-        } elseif ($task.State -ne 'Disabled') {
-            Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
-            if ($id -notin $saved) {
-                try { Add-Content -LiteralPath $stateFile -Value $id -ErrorAction Stop }
-                catch {
-                    Enable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
-                    throw
-                }
-            }
+            continue
+        }
+        if ($task.State -eq 'Disabled') { continue }
+        Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+        if ($id -in $saved) { continue }
+        try { Add-Content -LiteralPath $stateFile -Value $id -ErrorAction Stop }
+        catch {
+            Enable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+            throw
         }
     } catch {
         Write-Warning "Failed to configure $id - $_"

@@ -1,20 +1,16 @@
 . "$PSScriptRoot\..\..\helpers\registry-value.ps1"
 
 function Get-ManagedTweaks {
-    $items = Get-Content "$PSScriptRoot\managed.json" -Raw | ConvertFrom-Json
-    foreach ($item in $items) {
-        [pscustomobject]@{
-            Id=$item.id; Name=$item.name; CanReset=$true; Keys=$item.keys
-            Preview=$item.preview; ResetPreview=@($item.resetPreview)
-        }
-    }
+    Get-Content "$PSScriptRoot\managed.json" -Raw | ConvertFrom-Json |
+        Add-Member -NotePropertyName CanReset -NotePropertyValue $true -PassThru
 }
 
 function Test-TwkValue($Key, $Entry) {
     $name = if ($Entry.name -eq '(Default)') { '' } else { $Entry.name }
-    if (!$Key -or $name -notin $Key.GetValueNames()) { return $false }
+    $current = if ($Key) { $Key.GetValue($name) }
+    if ($null -eq $current) { return $false }
     $type, $value = ConvertTo-RegistryTypedValue $Entry.type $Entry.value $Entry.name
-    return ($Key.GetValueKind($name) -eq $type -and $Key.GetValue($name) -ceq $value)
+    return ($Key.GetValueKind($name) -eq $type -and $current -ceq $value)
 }
 
 function Set-TwkRegistry($Keys, [switch]$Reset) {

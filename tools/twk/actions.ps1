@@ -106,25 +106,34 @@ function _Reset_EditWithNeovim
     }
 }
 
-function _Apply_OpenWithOpenCode
+function Set-OpenCodeMenu([switch]$Reset)
 {
-    $opencodeExe = (Get-Command opencode -ErrorAction SilentlyContinue).Source
+    $opencodeExe = if (!$Reset) { (Get-Command opencode -ErrorAction SilentlyContinue).Source }
     $targets = @(
-        @{ Parent = "SOFTWARE\Classes\Directory\shell"; Cmd = 'wt.exe -d "%1" opencode'; Label = "folder menu" }
-        @{ Parent = "SOFTWARE\Classes\Directory\Background\shell"; Cmd = 'wt.exe -d "%V" opencode'; Label = "folder background menu" }
+        @{ Parent = "SOFTWARE\Classes\Directory\shell"; Cmd = 'wt.exe -d "%1" opencode'; Label = 'folder menu' }
+        @{ Parent = "SOFTWARE\Classes\Directory\Background\shell"; Cmd = 'wt.exe -d "%V" opencode'; Label = 'folder background menu' }
     )
-    foreach ($t in $targets)
-    {
+    foreach ($t in $targets) {
+        $command = if (!$Reset) { $t.Cmd }
         gsudo {
             param($parent, $cmd, $icon, $label)
             try {
                 $hklm = [Microsoft.Win32.Registry]::LocalMachine
                 $parentKey = $hklm.OpenSubKey($parent, $true)
+                $removed = $false
                 if ($parentKey) {
-                    foreach ($sub in @($parentKey.GetSubKeyNames())) {
-                        if ($sub -like "OpenWithOpenCode*") { $parentKey.DeleteSubKeyTree($sub) }
+                    foreach ($sub in $parentKey.GetSubKeyNames()) {
+                        if ($sub -like 'OpenWithOpenCode*') {
+                            $parentKey.DeleteSubKeyTree($sub)
+                            $removed = $true
+                        }
                     }
                     $parentKey.Close()
+                }
+                if (!$cmd) {
+                    if ($removed) { Write-Host "Removed 'Open with Opencode' from $label." -ForegroundColor Green }
+                    else { Write-Host "Not present: Open with Opencode ($label)." -ForegroundColor Yellow }
+                    return
                 }
                 $shell = $hklm.CreateSubKey("$parent\OpenWithOpenCode")
                 $shell.SetValue("", "Open with Opencode")
@@ -136,194 +145,142 @@ function _Apply_OpenWithOpenCode
             } catch {
                 Write-Host "Failed ($label): $($_.Exception.Message)" -ForegroundColor Red
             }
-        } -args $t.Parent, $t.Cmd, $opencodeExe, $t.Label
+        } -args $t.Parent, $command, $opencodeExe, $t.Label
     }
 }
 
-function _Reset_OpenWithOpenCode
-{
-    $parents = @("SOFTWARE\Classes\Directory\shell", "SOFTWARE\Classes\Directory\Background\shell")
-    foreach ($parent in $parents)
-    {
-        gsudo {
-            param($parent)
-            try {
-                $hklm = [Microsoft.Win32.Registry]::LocalMachine
-                $parentKey = $hklm.OpenSubKey($parent, $true)
-                $removed = $false
-                if ($parentKey) {
-                    foreach ($sub in @($parentKey.GetSubKeyNames())) {
-                        if ($sub -like "OpenWithOpenCode*") { $parentKey.DeleteSubKeyTree($sub); $removed = $true }
-                    }
-                    $parentKey.Close()
-                }
-                $where = if ($parent -match "Background") { "folder background menu" } else { "folder menu" }
-                if ($removed) { Write-Host "Removed 'Open with Opencode' from $where." -ForegroundColor Green }
-                else { Write-Host "Not present: Open with Opencode ($where)." -ForegroundColor Yellow }
-            } catch {
-                Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red
-            }
-        } -args $parent
-    }
+# Keep each verb in its own gsudo call. Pass the finished command through -args
+# so nested quotes and Explorer placeholders survive elevation.
+function New-MenuCommand($Log, $Title, $Command, $Success) {
+    $template = 'powershell -windowstyle hidden -command "$r = Join-Path $env:TEMP (''twk-@LOG@-'' + [guid]::NewGuid().ToString(''N'') + ''.log''); ' +
+                'Start-Process cmd -WindowStyle Hidden -Verb runAs -Wait -ArgumentList (''/v:on /c @COMMAND@ & echo EXITCODE=!ERRORLEVEL!>>\"'' + $r + ''\"''); ' +
+                '$o = Get-Content $r -Raw -ErrorAction SilentlyContinue; Remove-Item $r -Force -ErrorAction SilentlyContinue; $code = if ($o -match ''EXITCODE=(\d+)'') { [int]$Matches[1] } else { -1 }; if ($o.Length -gt 3000) { $o = $o.Substring(0,3000) + [char]10 + ''... (truncated)'' }; ' +
+                'Add-Type -AssemblyName System.Windows.Forms; ' +
+                'if ($code -eq 0) { [void][System.Windows.Forms.MessageBox]::Show(''@SUCCESS@'' + [char]10 + [char]10 + ''%1'', ''@TITLE@'', ''OK'', ''Information'') } else { [void][System.Windows.Forms.MessageBox]::Show(''Failed (exit code '' + $code + '').'' + [char]10 + [char]10 + $o, ''@TITLE@'', ''OK'', ''Exclamation'') }"'
+    $template.Replace('@LOG@', $Log).Replace('@TITLE@', $Title).Replace('@COMMAND@', $Command).Replace('@SUCCESS@', $Success)
 }
-function _Apply_TakeOwnership
+
+function Set-TakeOwnershipMenu([switch]$Reset)
 {
-    $ok = $true
     gsudo {
+        param($resetMenu)
         try {
             $hklm = [Microsoft.Win32.Registry]::LocalMachine
+            $removed = $false
             foreach ($stale in @("SOFTWARE\Classes\*\shell\TakeOwnership",
                                 "SOFTWARE\Classes\*\shell\runas",
                                 "SOFTWARE\Classes\Directory\shell\TakeOwnership",
                                 "SOFTWARE\Classes\Drive\shell\runas")) {
                 $existing = $hklm.OpenSubKey($stale)
-                if ($existing) { $existing.Close(); $hklm.DeleteSubKeyTree($stale) }
+                if ($existing) { $existing.Close(); $hklm.DeleteSubKeyTree($stale); $removed = $true }
+            }
+            if ($resetMenu) {
+                if ($removed) { Write-Host "Removed 'Take Ownership' context menu entries." -ForegroundColor Green }
+                else { Write-Host "Not present: Take Ownership." -ForegroundColor Yellow }
             }
         } catch {
+            if ($resetMenu) { Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red; return }
             Write-Host "Failed to clear previous verbs: $($_.Exception.Message)" -ForegroundColor Red
             exit 1
         }
+    } -args $Reset.IsPresent
+    if ($Reset) { return }
+    $ok = $LASTEXITCODE -eq 0
+
+    $verbs = @(
+        @{ Kind='file';   Path='*\shell\TakeOwnership';         Command='takeown /f \"%1\" > \"'' + $r + ''\" 2>&1 && icacls \"%1\" /grant *S-1-3-4:F /t /c /l >> \"'' + $r + ''\" 2>&1' }
+        @{ Kind='folder'; Path='Directory\shell\TakeOwnership'; Command='takeown /f \"%1\" /r /d y > \"'' + $r + ''\" 2>&1 && icacls \"%1\" /grant *S-1-3-4:F /t /c /l /q >> \"'' + $r + ''\" 2>&1' }
+        @{ Kind='drive';  Path='Drive\shell\runas';             Command='takeown /f \"%1\" /r /d y > \"'' + $r + ''\" 2>&1 && icacls \"%1\" /grant *S-1-3-4:F /t /c >> \"'' + $r + ''\" 2>&1' }
+    )
+    foreach ($verb in $verbs) {
+        $cmd = New-MenuCommand 'to' 'Take Ownership' $verb.Command 'Ownership taken:'
+        gsudo {
+            param($cmd, $path, $kind)
+            try {
+                $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("SOFTWARE\Classes\$path")
+                $key.SetValue("", "Take Ownership")
+                $key.SetValue("HasLUAShield", "")
+                $key.SetValue("NoWorkingDirectory", "")
+                if ($kind -eq 'file') {
+                    $key.SetValue("NeverDefault", "")
+                } else {
+                    $key.SetValue("Position", "middle")
+                    if ($kind -eq 'folder') {
+                        $key.SetValue("AppliesTo", 'NOT (System.ItemPathDisplay:="C:\Users" OR System.ItemPathDisplay:="C:\ProgramData" OR System.ItemPathDisplay:="C:\Windows" OR System.ItemPathDisplay:="C:\Windows\System32" OR System.ItemPathDisplay:="C:\Program Files" OR System.ItemPathDisplay:="C:\Program Files (x86)")')
+                    } else {
+                        $key.SetValue("AppliesTo", 'NOT (System.ItemPathDisplay:="C:\")')
+                    }
+                }
+                $cmdKey = $key.CreateSubKey("command")
+                $cmdKey.SetValue("", $cmd)
+                $cmdKey.SetValue("IsolatedCommand", $cmd)
+                $cmdKey.Close(); $key.Close()
+            } catch { Write-Host "Failed to add $kind verb: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+        } -args $cmd, $verb.Path, $verb.Kind
+        if ($LASTEXITCODE -ne 0) { $ok = $false }
     }
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-
-    $cmd = 'powershell -windowstyle hidden -command "$r = Join-Path $env:TEMP (''twk-to-'' + [guid]::NewGuid().ToString(''N'') + ''.log''); Start-Process cmd -WindowStyle Hidden -Verb runAs -Wait -ArgumentList (''/v:on /c takeown /f \"%1\" > \"'' + $r + ''\" 2>&1 && icacls \"%1\" /grant *S-1-3-4:F /t /c /l >> \"'' + $r + ''\" 2>&1 & echo EXITCODE=!ERRORLEVEL!>>\"'' + $r + ''\"''); $o = Get-Content $r -Raw -ErrorAction SilentlyContinue; Remove-Item $r -Force -ErrorAction SilentlyContinue; $code = if ($o -match ''EXITCODE=(\d+)'') { [int]$Matches[1] } else { -1 }; if ($o.Length -gt 3000) { $o = $o.Substring(0,3000) + [char]10 + ''... (truncated)'' }; Add-Type -AssemblyName System.Windows.Forms; if ($code -eq 0) { [void][System.Windows.Forms.MessageBox]::Show(''Ownership taken:'' + [char]10 + [char]10 + ''%1'', ''Take Ownership'', ''OK'', ''Information'') } else { [void][System.Windows.Forms.MessageBox]::Show(''Failed (exit code '' + $code + '').'' + [char]10 + [char]10 + $o, ''Take Ownership'', ''OK'', ''Exclamation'') }"'
-    gsudo { param($cmd)
-        try {
-            $hklm = [Microsoft.Win32.Registry]::LocalMachine
-            $key = $hklm.CreateSubKey("SOFTWARE\Classes\*\shell\TakeOwnership")
-            $key.SetValue("", "Take Ownership")
-            $key.SetValue("HasLUAShield", "")
-            $key.SetValue("NoWorkingDirectory", "")
-            $key.SetValue("NeverDefault", "")
-            $cmdKey = $key.CreateSubKey("command")
-            $cmdKey.SetValue("", $cmd); $cmdKey.SetValue("IsolatedCommand", $cmd)
-            $cmdKey.Close(); $key.Close()
-        } catch { Write-Host "Failed to add file verb: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
-    } -args $cmd
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-
-    $cmd = 'powershell -windowstyle hidden -command "$r = Join-Path $env:TEMP (''twk-to-'' + [guid]::NewGuid().ToString(''N'') + ''.log''); Start-Process cmd -WindowStyle Hidden -Verb runAs -Wait -ArgumentList (''/v:on /c takeown /f \"%1\" /r /d y > \"'' + $r + ''\" 2>&1 && icacls \"%1\" /grant *S-1-3-4:F /t /c /l /q >> \"'' + $r + ''\" 2>&1 & echo EXITCODE=!ERRORLEVEL!>>\"'' + $r + ''\"''); $o = Get-Content $r -Raw -ErrorAction SilentlyContinue; Remove-Item $r -Force -ErrorAction SilentlyContinue; $code = if ($o -match ''EXITCODE=(\d+)'') { [int]$Matches[1] } else { -1 }; if ($o.Length -gt 3000) { $o = $o.Substring(0,3000) + [char]10 + ''... (truncated)'' }; Add-Type -AssemblyName System.Windows.Forms; if ($code -eq 0) { [void][System.Windows.Forms.MessageBox]::Show(''Ownership taken:'' + [char]10 + [char]10 + ''%1'', ''Take Ownership'', ''OK'', ''Information'') } else { [void][System.Windows.Forms.MessageBox]::Show(''Failed (exit code '' + $code + '').'' + [char]10 + [char]10 + $o, ''Take Ownership'', ''OK'', ''Exclamation'') }"'
-    gsudo { param($cmd)
-        try {
-            $hklm = [Microsoft.Win32.Registry]::LocalMachine
-            $key = $hklm.CreateSubKey("SOFTWARE\Classes\Directory\shell\TakeOwnership")
-            $key.SetValue("", "Take Ownership")
-            $key.SetValue("AppliesTo", 'NOT (System.ItemPathDisplay:="C:\Users" OR System.ItemPathDisplay:="C:\ProgramData" OR System.ItemPathDisplay:="C:\Windows" OR System.ItemPathDisplay:="C:\Windows\System32" OR System.ItemPathDisplay:="C:\Program Files" OR System.ItemPathDisplay:="C:\Program Files (x86)")')
-            $key.SetValue("HasLUAShield", ""); $key.SetValue("NoWorkingDirectory", ""); $key.SetValue("Position", "middle")
-            $cmdKey = $key.CreateSubKey("command")
-            $cmdKey.SetValue("", $cmd); $cmdKey.SetValue("IsolatedCommand", $cmd)
-            $cmdKey.Close(); $key.Close()
-        } catch { Write-Host "Failed to add folder verb: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
-    } -args $cmd
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-
-    $cmd = 'powershell -windowstyle hidden -command "$r = Join-Path $env:TEMP (''twk-to-'' + [guid]::NewGuid().ToString(''N'') + ''.log''); Start-Process cmd -WindowStyle Hidden -Verb runAs -Wait -ArgumentList (''/v:on /c takeown /f \"%1\" /r /d y > \"'' + $r + ''\" 2>&1 && icacls \"%1\" /grant *S-1-3-4:F /t /c >> \"'' + $r + ''\" 2>&1 & echo EXITCODE=!ERRORLEVEL!>>\"'' + $r + ''\"''); $o = Get-Content $r -Raw -ErrorAction SilentlyContinue; Remove-Item $r -Force -ErrorAction SilentlyContinue; $code = if ($o -match ''EXITCODE=(\d+)'') { [int]$Matches[1] } else { -1 }; if ($o.Length -gt 3000) { $o = $o.Substring(0,3000) + [char]10 + ''... (truncated)'' }; Add-Type -AssemblyName System.Windows.Forms; if ($code -eq 0) { [void][System.Windows.Forms.MessageBox]::Show(''Ownership taken:'' + [char]10 + [char]10 + ''%1'', ''Take Ownership'', ''OK'', ''Information'') } else { [void][System.Windows.Forms.MessageBox]::Show(''Failed (exit code '' + $code + '').'' + [char]10 + [char]10 + $o, ''Take Ownership'', ''OK'', ''Exclamation'') }"'
-    gsudo { param($cmd)
-        try {
-            $hklm = [Microsoft.Win32.Registry]::LocalMachine
-            $key = $hklm.CreateSubKey("SOFTWARE\Classes\Drive\shell\runas")
-            $key.SetValue("", "Take Ownership"); $key.SetValue("HasLUAShield", ""); $key.SetValue("NoWorkingDirectory", ""); $key.SetValue("Position", "middle")
-            $key.SetValue("AppliesTo", 'NOT (System.ItemPathDisplay:="C:\")')
-            $cmdKey = $key.CreateSubKey("command")
-            $cmdKey.SetValue("", $cmd); $cmdKey.SetValue("IsolatedCommand", $cmd)
-            $cmdKey.Close(); $key.Close()
-        } catch { Write-Host "Failed to add drive verb: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
-    } -args $cmd
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-
     if ($ok) { Write-Host "Added 'Take Ownership' to file/folder/drive menus." -ForegroundColor Green }
 }
 
-function _Reset_TakeOwnership
+function Set-FirewallMenu([switch]$Reset)
 {
     gsudo {
-        try {
-            $hklm = [Microsoft.Win32.Registry]::LocalMachine
-            $removed = $false
-            foreach ($stale in @("SOFTWARE\Classes\*\shell\TakeOwnership","SOFTWARE\Classes\*\shell\runas","SOFTWARE\Classes\Directory\shell\TakeOwnership","SOFTWARE\Classes\Drive\shell\runas")) {
-                $existing = $hklm.OpenSubKey($stale)
-                if ($existing) { $existing.Close(); $hklm.DeleteSubKeyTree($stale); $removed = $true }
-            }
-            if ($removed) { Write-Host "Removed 'Take Ownership' context menu entries." -ForegroundColor Green }
-            else { Write-Host "Not present: Take Ownership." -ForegroundColor Yellow }
-        } catch {
-            Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red
-        }
-    }
-}
-
-function _Apply_WindowsFirewall
-{
-    $ok = $true
-    gsudo {
+        param($resetMenu)
         try {
             $hklm = [Microsoft.Win32.Registry]::LocalMachine
             $parentRel = "SOFTWARE\Classes\exefile\shell\RegtwkFirewall"
+            $removed = $false
             foreach ($old in @($parentRel, "SOFTWARE\Classes\*\shell\RegtwkFirewall", "SOFTWARE\Classes\exefile\shell\WinhanceFirewall")) {
                 $existing = $hklm.OpenSubKey($old)
-                if ($existing) { $existing.Close(); $hklm.DeleteSubKeyTree($old) }
+                if ($existing) { $existing.Close(); $hklm.DeleteSubKeyTree($old); $removed = $true }
+            }
+            if ($resetMenu) {
+                if ($removed) { Write-Host "Removed 'Windows Firewall' context menu." -ForegroundColor Green }
+                else { Write-Host "Not present: Windows Firewall menu." -ForegroundColor Yellow }
+                return
             }
             $parent = $hklm.CreateSubKey($parentRel)
             $parent.SetValue("MUIVerb", "Windows Firewall")
             $parent.SetValue("Icon", "FirewallControlPanel.dll,0")
             $parent.SetValue("SubCommands", "")
             $parent.Close()
-        } catch { Write-Host "Failed to add firewall submenu: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
-    }
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-
-    $cmd = 'powershell -windowstyle hidden -command "$r = Join-Path $env:TEMP (''twk-fw-'' + [guid]::NewGuid().ToString(''N'') + ''.log''); Start-Process cmd -WindowStyle Hidden -Verb runAs -Wait -ArgumentList (''/v:on /c netsh advfirewall firewall delete rule name=\"twk allow: %1\" > \"'' + $r + ''\" 2>&1 & netsh advfirewall firewall delete rule name=\"twk block: %1\" >> \"'' + $r + ''\" 2>&1 & netsh advfirewall firewall add rule name=\"twk allow: %1\" dir=in action=allow program=\"%1\" enable=yes >> \"'' + $r + ''\" 2>&1 & netsh advfirewall firewall add rule name=\"twk allow: %1\" dir=out action=allow program=\"%1\" enable=yes >> \"'' + $r + ''\" 2>&1 & echo EXITCODE=!ERRORLEVEL!>>\"'' + $r + ''\"''); $o = Get-Content $r -Raw -ErrorAction SilentlyContinue; Remove-Item $r -Force -ErrorAction SilentlyContinue; $code = if ($o -match ''EXITCODE=(\d+)'') { [int]$Matches[1] } else { -1 }; if ($o.Length -gt 3000) { $o = $o.Substring(0,3000) + [char]10 + ''... (truncated)'' }; Add-Type -AssemblyName System.Windows.Forms; if ($code -eq 0) { [void][System.Windows.Forms.MessageBox]::Show(''Allowed through Windows Firewall:'' + [char]10 + [char]10 + ''%1'', ''Windows Firewall'', ''OK'', ''Information'') } else { [void][System.Windows.Forms.MessageBox]::Show(''Failed (exit code '' + $code + '').'' + [char]10 + [char]10 + $o, ''Windows Firewall'', ''OK'', ''Exclamation'') }"'
-    gsudo { param($cmd)
-        try {
-            $hklm = [Microsoft.Win32.Registry]::LocalMachine
-            $key = $hklm.CreateSubKey("SOFTWARE\Classes\exefile\shell\RegtwkFirewall\shell\01Allow")
-            $key.SetValue("MUIVerb", "Allow through Windows Firewall"); $key.SetValue("HasLUAShield", "")
-            $cmdKey = $key.CreateSubKey("command"); $cmdKey.SetValue("", $cmd); $cmdKey.Close(); $key.Close()
-        } catch { Write-Host "Failed to add allow verb: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
-    } -args $cmd
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-
-    $cmd = 'powershell -windowstyle hidden -command "$r = Join-Path $env:TEMP (''twk-fw-'' + [guid]::NewGuid().ToString(''N'') + ''.log''); Start-Process cmd -WindowStyle Hidden -Verb runAs -Wait -ArgumentList (''/v:on /c netsh advfirewall firewall delete rule name=\"twk allow: %1\" > \"'' + $r + ''\" 2>&1 & netsh advfirewall firewall delete rule name=\"twk block: %1\" >> \"'' + $r + ''\" 2>&1 & netsh advfirewall firewall add rule name=\"twk block: %1\" dir=in action=block program=\"%1\" enable=yes >> \"'' + $r + ''\" 2>&1 & netsh advfirewall firewall add rule name=\"twk block: %1\" dir=out action=block program=\"%1\" enable=yes >> \"'' + $r + ''\" 2>&1 & echo EXITCODE=!ERRORLEVEL!>>\"'' + $r + ''\"''); $o = Get-Content $r -Raw -ErrorAction SilentlyContinue; Remove-Item $r -Force -ErrorAction SilentlyContinue; $code = if ($o -match ''EXITCODE=(\d+)'') { [int]$Matches[1] } else { -1 }; if ($o.Length -gt 3000) { $o = $o.Substring(0,3000) + [char]10 + ''... (truncated)'' }; Add-Type -AssemblyName System.Windows.Forms; if ($code -eq 0) { [void][System.Windows.Forms.MessageBox]::Show(''Blocked in Windows Firewall:'' + [char]10 + [char]10 + ''%1'', ''Windows Firewall'', ''OK'', ''Information'') } else { [void][System.Windows.Forms.MessageBox]::Show(''Failed (exit code '' + $code + '').'' + [char]10 + [char]10 + $o, ''Windows Firewall'', ''OK'', ''Exclamation'') }"'
-    gsudo { param($cmd)
-        try {
-            $hklm = [Microsoft.Win32.Registry]::LocalMachine
-            $key = $hklm.CreateSubKey("SOFTWARE\Classes\exefile\shell\RegtwkFirewall\shell\02Block")
-            $key.SetValue("MUIVerb", "Block in Windows Firewall"); $key.SetValue("HasLUAShield", "")
-            $cmdKey = $key.CreateSubKey("command"); $cmdKey.SetValue("", $cmd); $cmdKey.Close(); $key.Close()
-        } catch { Write-Host "Failed to add block verb: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
-    } -args $cmd
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-
-    $cmd = 'powershell -windowstyle hidden -command "$r = Join-Path $env:TEMP (''twk-fw-'' + [guid]::NewGuid().ToString(''N'') + ''.log''); Start-Process cmd -WindowStyle Hidden -Verb runAs -Wait -ArgumentList (''/v:on /c netsh advfirewall firewall delete rule name=\"twk allow: %1\" > \"'' + $r + ''\" 2>&1 & netsh advfirewall firewall delete rule name=\"twk block: %1\" >> \"'' + $r + ''\" 2>&1 & echo EXITCODE=!ERRORLEVEL!>>\"'' + $r + ''\"''); $o = Get-Content $r -Raw -ErrorAction SilentlyContinue; Remove-Item $r -Force -ErrorAction SilentlyContinue; $code = if ($o -match ''EXITCODE=(\d+)'') { [int]$Matches[1] } else { -1 }; if ($o.Length -gt 3000) { $o = $o.Substring(0,3000) + [char]10 + ''... (truncated)'' }; Add-Type -AssemblyName System.Windows.Forms; if ($code -eq 0) { [void][System.Windows.Forms.MessageBox]::Show(''Removed twk firewall rules:'' + [char]10 + [char]10 + ''%1'', ''Windows Firewall'', ''OK'', ''Information'') } else { [void][System.Windows.Forms.MessageBox]::Show(''Failed (exit code '' + $code + '').'' + [char]10 + [char]10 + $o, ''Windows Firewall'', ''OK'', ''Exclamation'') }"'
-    gsudo { param($cmd)
-        try {
-            $hklm = [Microsoft.Win32.Registry]::LocalMachine
-            $key = $hklm.CreateSubKey("SOFTWARE\Classes\exefile\shell\RegtwkFirewall\shell\03Remove")
-            $key.SetValue("MUIVerb", "Remove twk rules"); $key.SetValue("HasLUAShield", "")
-            $cmdKey = $key.CreateSubKey("command"); $cmdKey.SetValue("", $cmd); $cmdKey.Close(); $key.Close()
-        } catch { Write-Host "Failed to add remove verb: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
-    } -args $cmd
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-
-    if ($ok) { Write-Host "Added 'Windows Firewall' submenu to .exe files." -ForegroundColor Green }
-}
-
-function _Reset_WindowsFirewall
-{
-    gsudo {
-        try {
-            $hklm = [Microsoft.Win32.Registry]::LocalMachine
-            $removed = $false
-            foreach ($old in @("SOFTWARE\Classes\exefile\shell\RegtwkFirewall", "SOFTWARE\Classes\*\shell\RegtwkFirewall", "SOFTWARE\Classes\exefile\shell\WinhanceFirewall")) {
-                $existing = $hklm.OpenSubKey($old)
-                if ($existing) { $existing.Close(); $hklm.DeleteSubKeyTree($old); $removed = $true }
-            }
-            if ($removed) { Write-Host "Removed 'Windows Firewall' context menu." -ForegroundColor Green }
-            else { Write-Host "Not present: Windows Firewall menu." -ForegroundColor Yellow }
         } catch {
-            Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red
+            if ($resetMenu) { Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red; return }
+            Write-Host "Failed to add firewall submenu: $($_.Exception.Message)" -ForegroundColor Red
+            exit 1
         }
+    } -args $Reset.IsPresent
+    if ($Reset) { return }
+    $ok = $LASTEXITCODE -eq 0
+
+    $clear = 'netsh advfirewall firewall delete rule name=\"twk allow: %1\" > \"'' + $r + ''\" 2>&1 & netsh advfirewall firewall delete rule name=\"twk block: %1\" >> \"'' + $r + ''\" 2>&1'
+    $verbs = @(
+        @{ Key='01Allow';  Label='Allow through Windows Firewall'; Success='Allowed through Windows Firewall:'; Rule='allow' }
+        @{ Key='02Block';  Label='Block in Windows Firewall';      Success='Blocked in Windows Firewall:';      Rule='block' }
+        @{ Key='03Remove'; Label='Remove twk rules';               Success='Removed twk firewall rules:';       Rule='remove' }
+    )
+    foreach ($verb in $verbs) {
+        $command = $clear
+        if ($verb.Rule -ne 'remove') {
+            foreach ($direction in 'in','out') {
+                $command += ' & netsh advfirewall firewall add rule name=\"twk {0}: %1\" dir={1} action={0} program=\"%1\" enable=yes >> \"'' + $r + ''\" 2>&1' -f $verb.Rule, $direction
+            }
+        }
+        $cmd = New-MenuCommand 'fw' 'Windows Firewall' $command $verb.Success
+        gsudo {
+            param($cmd, $name, $label)
+            try {
+                $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("SOFTWARE\Classes\exefile\shell\RegtwkFirewall\shell\$name")
+                $key.SetValue("MUIVerb", $label)
+                $key.SetValue("HasLUAShield", "")
+                $cmdKey = $key.CreateSubKey("command")
+                $cmdKey.SetValue("", $cmd)
+                $cmdKey.Close(); $key.Close()
+            } catch { Write-Host "Failed to add $name verb: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+        } -args $cmd, $verb.Key, $verb.Label
+        if ($LASTEXITCODE -ne 0) { $ok = $false }
     }
+    if ($ok) { Write-Host "Added 'Windows Firewall' submenu to .exe files." -ForegroundColor Green }
 }
 
 function _Apply_CleanupImage

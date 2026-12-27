@@ -11,6 +11,12 @@ function Test-TwkAction($Item) {
     $Item.Id -in '06','07','08','09'
 }
 
+function Test-MenuCommands($Verbs) {
+    foreach ($verb in $Verbs) {
+        Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\$verb\command"
+    }
+}
+
 function Get-TwkStatus($Item, $FirewallRules) {
     $ErrorActionPreference = 'Stop'
     try {
@@ -22,21 +28,12 @@ function Get-TwkStatus($Item, $FirewallRules) {
                     }
                 }
             }
-            '02' { Test-Path -LiteralPath 'HKLM:\SOFTWARE\Classes\*\shell\EditWithNeovim\command' }
-            '03' {
-                foreach ($parent in 'Directory','Directory\Background') {
-                    Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\$parent\shell\OpenWithOpenCode\command"
-                }
-            }
-            '04' {
-                foreach ($verb in '*\shell\TakeOwnership','Directory\shell\TakeOwnership','Drive\shell\runas') {
-                    Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\$verb\command"
-                }
-            }
+            '02' { Test-MenuCommands '*\shell\EditWithNeovim' }
+            '03' { Test-MenuCommands 'Directory\shell\OpenWithOpenCode','Directory\Background\shell\OpenWithOpenCode' }
+            '04' { Test-MenuCommands '*\shell\TakeOwnership','Directory\shell\TakeOwnership','Drive\shell\runas' }
             '05' {
-                foreach ($verb in '01Allow','02Block','03Remove') {
-                    Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\exefile\shell\RegtwkFirewall\shell\$verb\command"
-                }
+                $menu = 'exefile\shell\RegtwkFirewall\shell'
+                Test-MenuCommands "$menu\01Allow","$menu\02Block","$menu\03Remove"
             }
             '15' {
                 $service = Get-Service -Name DiagTrack

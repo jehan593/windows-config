@@ -21,19 +21,19 @@ function Get-TwkTweaks
             Id='03'; Name="Add 'Open with Opencode' to Folder Context Menu"; CanReset=$true
             Preview=@('Replace OpenCode shortcuts on folders and folder backgrounds. Open in Windows Terminal.')
             ResetPreview=@('Remove OpenCode shortcuts from folders and folder backgrounds.')
-            Apply={ _Apply_OpenWithOpenCode }; Reset={ _Reset_OpenWithOpenCode }
+            Apply={ Set-OpenCodeMenu }; Reset={ Set-OpenCodeMenu -Reset }
         }
         [pscustomobject]@{
             Id='04'; Name="Add 'Take Ownership' to Context Menu"; CanReset=$true
             Preview=@('Add Take Ownership to file, folder and drive menus. Replace existing ownership and runas entries.', 'Permissions change only when you use the shortcut.')
             ResetPreview=@('Remove Take Ownership and related runas entries. File permissions stay unchanged.')
-            Apply={ _Apply_TakeOwnership }; Reset={ _Reset_TakeOwnership }
+            Apply={ Set-TakeOwnershipMenu }; Reset={ Set-TakeOwnershipMenu -Reset }
         }
         [pscustomobject]@{
             Id='05'; Name="Add 'Windows Firewall' to Context Menu"; CanReset=$true
             Preview=@('Add Allow, Block and Remove firewall commands to the .exe menu.', 'Replace older twk and Winhance firewall menus.')
             ResetPreview=@('Remove twk and Winhance firewall menus. Existing firewall rules stay in place.')
-            Apply={ _Apply_WindowsFirewall }; Reset={ _Reset_WindowsFirewall }
+            Apply={ Set-FirewallMenu }; Reset={ Set-FirewallMenu -Reset }
         }
         [pscustomobject]@{
             Id='06'; Name='DISM Component Cleanup (ResetBase)'; CanReset=$false
