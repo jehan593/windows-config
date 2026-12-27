@@ -174,6 +174,7 @@ foreach ($keyboard in 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard', 'H
 Remove-ItemProperty -Path 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Name DownloadMode -ErrorAction SilentlyContinue
 
 Set-SettingsHomeVisibility -Reset
+& "$ConfigPath\helpers\scheduled-tasks.ps1" -Reset
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1" -Reset
 
 # Restore the default Windows UAC notification level.

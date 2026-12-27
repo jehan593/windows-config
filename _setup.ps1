@@ -330,6 +330,7 @@ Set-RegistryValues -RegPath 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Wi
 Set-SettingsHomeVisibility
 Set-Service -Name DiagTrack -StartupType Disabled
 Stop-Service -Name DiagTrack
+& "$ConfigPath\helpers\scheduled-tasks.ps1"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1"
 
 Set-MpPreference -SubmitSamplesConsent 2
