@@ -8,7 +8,11 @@ function Get-TwkState([bool[]]$Checks) {
 }
 
 function Test-TwkAction($Item) {
-    $Item.Id -in '01','02','03','04'
+    $Item.Id -in 'CleanupImage','RepairImage','ClearIconCache','RepairCodex'
+}
+
+function Test-TwkFirewall($Item) {
+    $Item.Id -in 'FDM','OVD','Firefox','MullvadBrowser'
 }
 
 function Test-MenuCommands($Verbs) {
@@ -21,28 +25,21 @@ function Get-TwkStatus($Item, $FirewallRules) {
     $ErrorActionPreference = 'Stop'
     try {
         $checks = switch ($Item.Id) {
-            '05' {
+            'GitMenu' {
                 foreach ($parent in 'Directory','Directory\Background') {
                     foreach ($verb in 'git_gui','git_shell') {
                         !(Test-Path -LiteralPath "HKLM:\SOFTWARE\Classes\$parent\shell\$verb")
                     }
                 }
             }
-            '06' { Test-MenuCommands '*\shell\EditWithNeovim' }
-            '07' { Test-MenuCommands 'Directory\shell\OpenWithOpenCode','Directory\Background\shell\OpenWithOpenCode' }
-            '08' { Test-MenuCommands '*\shell\TakeOwnership','Directory\shell\TakeOwnership','Drive\shell\runas' }
-            '09' {
+            'NeovimMenu' { Test-MenuCommands '*\shell\EditWithNeovim' }
+            'OpenCodeMenu' { Test-MenuCommands 'Directory\shell\OpenWithOpenCode','Directory\Background\shell\OpenWithOpenCode' }
+            'OwnershipMenu' { Test-MenuCommands '*\shell\TakeOwnership','Directory\shell\TakeOwnership','Drive\shell\runas' }
+            'FirewallMenu' {
                 $menu = 'exefile\shell\RegtwkFirewall\shell'
                 Test-MenuCommands "$menu\01Allow","$menu\02Block","$menu\03Remove"
             }
-            '15' {
-                $service = Get-Service -Name DiagTrack
-                if ($service.StartType -ne 'Disabled') { return 'Not applied' }
-                if ($service.Status -ne 'Stopped') { return 'Partial' }
-                return 'Applied'
-            }
-            '16' { & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Status }
-            '24' {
+            'SettingsHome' {
                 foreach ($hive in 'HKLM','HKCU') {
                     $path = "$($hive):\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer"
                     if (!(Test-Path $path)) { continue }
@@ -53,9 +50,9 @@ function Get-TwkStatus($Item, $FirewallRules) {
             }
             default {
                 if (Test-TwkAction $Item) { return 'Action' }
-                if ($Item.Id -in '10','11','12','13') {
+                if (Test-TwkFirewall $Item) {
                     if ($null -eq $FirewallRules) { return 'Unknown' }
-                    $app = @('FDM','OVD','Firefox','MullvadBrowser')[[int]$Item.Id - 10]
+                    $app = $Item.Id
                     $rules = @($FirewallRules | Where-Object Grouping -eq "twk-$app-Loopback")
                     if (!$rules.Count) { return 'Not applied' }
                     $groups = @($rules | Group-Object ApplicationName)
@@ -66,9 +63,14 @@ function Get-TwkStatus($Item, $FirewallRules) {
                     }
                     return 'Applied'
                 }
+                if ($Item.Id -eq 'Telemetry') { Invoke-TwkScheduledTasks -Status }
                 foreach ($service in $Item.Services) {
                     $live = Get-Service -Name $service.name -ErrorAction SilentlyContinue
-                    if ($live) { $live.StartType -eq $service.start }
+                    if (!$live) { continue }
+                    $live.StartType -eq $service.start
+                    if ($service.name -eq 'DiagTrack' -and $live.StartType -eq 'Disabled') {
+                        $live.Status -eq 'Stopped'
+                    }
                 }
                 foreach ($group in $Item.Keys) {
                     $key = if (Test-Path -LiteralPath $group.path) { Get-Item -LiteralPath $group.path }
@@ -89,6 +91,6 @@ function Get-TwkMenuRows($Items) {
     } catch { $rules = $null }
     foreach ($item in $Items) {
         $state = Get-TwkStatus $item $rules
-        '{0}  {1,-13}  {2}' -f $item.Id, "[$state]", $item.Name
+        '{0}  {1,-13}  {2}' -f $item.Number, "[$state]", $item.Name
     }
 }

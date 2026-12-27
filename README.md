@@ -13,13 +13,13 @@ My personal Windows setup — install everything, reset everything.
   - `wpm` — Wireproxy SOCKS5 tunnel manager
   - [`gitget`](tools/gitget.md) — track GitHub repos and install their Windows releases
   - `twk` — select optional tweaks with Tab, then press Enter to preview and confirm. Use `twk -r` to reset selected tweaks.
-    - Status reflects local configuration when the menu opens. Partial means only some settings match. Action is a one-time operation.
-    - Select 04 to repair a missing or broken Codex CLI symlink after a WinGet update.
+    - Menu numbers follow list order and match in both menus. Status reflects local configuration when the menu opens. Partial means only some settings match. Action is a one-time operation.
+    - Select **Repair Codex CLI command (WinGet)** to repair a missing or broken Codex CLI symlink after a WinGet update.
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile
 - **Setup preferences** — `registry/registry.json` is applied by setup and reverted by reset.
-- **Optional tweaks** — entries 14–49 in `tools/twk/managed.json` are independent of setup and reset. Use `twk -r` before removing the tools if you want to undo them. Reset uses the listed defaults even if you edited the settings manually.
-- Entries 34–48 are based on [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). They preserve saved folder views and installed apps. Entry 40 disables Internet Connection Sharing, which can break mobile hotspot. Service startup changes take full effect after a restart.
+- **Optional tweaks** — entries in `tools/twk/managed.json` are independent of setup and reset. Use `twk -r` before removing the tools if you want to undo them. Reset uses the listed defaults even if you edited the settings manually.
+- Some optional tweaks are based on [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). They preserve saved folder views and installed apps. The Offline Files, sharing, maps and storage tweak disables Internet Connection Sharing, which can break mobile hotspot. Service startup changes take full effect after a restart.
 
 ## Requirements
 

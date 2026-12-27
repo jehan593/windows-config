@@ -38,8 +38,8 @@ $selected = $items | fzf --exact --multi --reverse `
 
 if (-not $selected) { return }
 
-$selectedIds = foreach ($line in $selected) { ($line -split '\s+', 2)[0] }
-$chosen = @($pool | Where-Object { $_.Id -in $selectedIds })
+$selectedNumbers = foreach ($line in $selected) { ($line -split '\s+', 2)[0] }
+$chosen = @($pool | Where-Object { $_.Number -in $selectedNumbers })
 
 if ($chosen.Count -eq 0) { return }
 
@@ -52,7 +52,7 @@ if (-not (_Invoke-Confirm "Proceed with $actionLabel? [Y/n]")) {
 
 foreach ($t in $chosen | Where-Object { $_.Apply })
 {
-    Write-Host "`n[$($t.Id)] $($t.Name)" -ForegroundColor Blue
+    Write-Host "`n[$($t.Number)] $($t.Name)" -ForegroundColor Blue
     if ($Reset) { & $t.Reset } else { & $t.Apply }
 }
 

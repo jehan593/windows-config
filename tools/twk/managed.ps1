@@ -44,22 +44,16 @@ function Set-TwkRegistry($Keys, [switch]$Reset) {
     }
 }
 
+function Invoke-TwkScheduledTasks([switch]$Reset, [switch]$Status) {
+    & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Reset:$Reset -Status:$Status
+}
+
 function Invoke-ManagedTweak($Item, [switch]$Reset) {
     $ErrorActionPreference = 'Stop'
     switch ($Item.Id) {
-        '15' {
-            if ($Reset) {
-                Set-Service -Name DiagTrack -StartupType Automatic
-                Start-Service -Name DiagTrack
-            } else {
-                Set-Service -Name DiagTrack -StartupType Disabled
-                Stop-Service -Name DiagTrack
-            }
-        }
-        '16' { & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Reset:$Reset }
-        '24' { Set-SettingsHomeVisibility -Reset:$Reset }
+        'SettingsHome' { Set-SettingsHomeVisibility -Reset:$Reset }
         default {
-            if ($Item.Id -eq '37') {
+            if ($Item.Id -eq 'Hibernation') {
                 $mode = if ($Reset) { 'on' } else { 'off' }
                 powercfg.exe /hibernate $mode
                 if ($LASTEXITCODE) { throw "powercfg failed with exit code $LASTEXITCODE" }
@@ -68,8 +62,13 @@ function Invoke-ManagedTweak($Item, [switch]$Reset) {
                 if (!(Get-Service -Name $service.name -ErrorAction SilentlyContinue)) { continue }
                 $start = if ($Reset) { $service.default } else { $service.start }
                 Set-Service -Name $service.name -StartupType $start
+                if ($service.name -eq 'DiagTrack') {
+                    if ($Reset) { Start-Service -Name DiagTrack }
+                    else { Stop-Service -Name DiagTrack }
+                }
             }
             Set-TwkRegistry $Item.Keys -Reset:$Reset
+            if ($Item.Id -eq 'Telemetry') { Invoke-TwkScheduledTasks -Reset:$Reset }
         }
     }
 }
