@@ -332,8 +332,8 @@
   {
     "id": "32",
     "name": "Apply Firefox policies",
-    "preview": ["Set Firefox to manual updates and Google search. Install uBlock Origin and Nord.", "Remove Bing, Perplexity, Reddit, Wikipedia and eBay from the search engine list.", "Disable telemetry, studies, prompts, network prediction, visual search and IP protection.", "Limit Firefox Home content, onboarding and sponsored suggestions."],
-    "resetPreview": "Remove Firefox update, search, privacy, Home, messaging and extension policies.",
+    "preview": ["Set Firefox to manual updates and Google search. Install uBlock Origin and Nord.", "Reset uBlock Origin trusted sites to defaults on every Firefox startup.", "Remove Bing, Perplexity, Reddit, Wikipedia and eBay from the search engine list.", "Disable telemetry, studies, prompts, network prediction, visual search and IP protection.", "Limit Firefox Home content, onboarding and sponsored suggestions."],
+    "resetPreview": "Remove Firefox policies. Stop resetting uBlock Origin trusted sites. Previously cleared exceptions cannot be recovered.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
@@ -362,6 +362,20 @@
               "{f4c9e1d6-6630-4600-ad50-d223eab7f3e7}": {
                 "installation_mode": "normal_installed",
                 "install_url": "https://addons.mozilla.org/firefox/downloads/latest/nord-firefox/latest.xpi"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\3rdparty\\Extensions",
+        "values": [
+          {
+            "name": "uBlock0@raymondhill.net",
+            "type": "Json",
+            "value": {
+              "toOverwrite": {
+                "trustedSiteDirectives": ["chrome-extension-scheme", "moz-extension-scheme"]
               }
             }
           }
