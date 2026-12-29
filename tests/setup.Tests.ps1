@@ -156,6 +156,18 @@ $cdp = ($registry.HKCU | Where-Object path -eq 'Software\Microsoft\Windows\Curre
 Assert ($cdp.Count -eq 2 -and 'RomeSdkChannelUserAuthzPolicy' -in $cdp.name -and 'CdpSessionUserAuthzPolicy' -in $cdp.name) 'Incorrect cross-device sharing settings'
 Assert (!($cdp | Where-Object { $_.type -ne 'DWord' -or $_.value -ne 0 })) 'App experiences sharing must be off'
 & {
+    $name = "WINDOWS_CONFIG_TEST_$([guid]::NewGuid().ToString('N'))"
+    try {
+        Set-EnvironmentPreference $name 'setup' Process
+        Set-EnvironmentPreference $name '' Process
+        Assert ([object]::Equals([Environment]::GetEnvironmentVariable($name), '')) 'Empty environment value lost'
+        Set-EnvironmentPreference $name $null Process
+        Assert ($null -eq [Environment]::GetEnvironmentVariable($name)) 'Absent environment value became empty'
+    } finally {
+        [Environment]::SetEnvironmentVariable($name, [NullString]::Value, 'Process')
+    }
+}
+& {
     function Open-PreferenceStore([string]$Area, [bool]$User, [switch]$Reset) {
         $path = "$base\backup\$Area"
         if ($Reset) { return [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($path, $true) }
@@ -214,6 +226,24 @@ Assert (!($cdp | Where-Object { $_.type -ne 'DWord' -or $_.value -ne 0 })) 'App 
         $null = Set-TrackedRegistryValue $path Existing DWord 1
         $null = Set-TrackedRegistryValue $path Existing DWord 1 -Reset
         Assert ($key.GetValue('Existing') -eq 1) 'Reset claimed an existing matching value'
+        & {
+            # Simulate a delayed Explorer write in our disposable key.
+            function Start-Sleep {
+                if ($writes.Count -and $null -eq $key.GetValue('IsPromoted')) {
+                    $next = $writes.Dequeue()
+                    if ($null -ne $next) { $key.SetValue('IsPromoted', $next) }
+                }
+            }
+            foreach ($response in 0, 1, '0', $null) {
+                $key.SetValue('IsPromoted', 1)
+                $writes = [Collections.Queue]::new()
+                $writes.Enqueue($null)
+                $writes.Enqueue($response)
+                Remove-NotificationIconPromotion $key
+                $expected = if (![object]::Equals($response, 0)) { $response }
+                Assert ([object]::Equals($key.GetValue('IsPromoted'), $expected)) "Incorrect tray icon cleanup for '$response'"
+            }
+        }
         & {
             function Open-PreferenceStore { throw 'backup unavailable' }
             $failed = $false

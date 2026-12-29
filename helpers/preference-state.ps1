@@ -16,6 +16,26 @@ function Get-DesktopView {
     return ,$view
 }
 
+function Set-EnvironmentPreference($Name, $Value, [EnvironmentVariableTarget]$Target) {
+    # PowerShell converts $null to an empty string for a string parameter.
+    # SetEnvironmentVariable needs a real null to delete an absent original.
+    if ($null -eq $Value) { $Value = [NullString]::Value }
+    [Environment]::SetEnvironmentVariable($Name, $Value, $Target)
+}
+
+function Remove-NotificationIconPromotion($Key) {
+    $Key.DeleteValue('IsPromoted', $false)
+    # Explorer can write DWORD 0 back as it unpins the icon. Only clear that
+    # response when restoring an originally absent value.
+    for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Milliseconds 25
+        $value = $Key.GetValue('IsPromoted')
+        if ($null -eq $value) { continue }
+        if ([object]::Equals($value, 0)) { $Key.DeleteValue('IsPromoted', $false) }
+        break
+    }
+}
+
 # Save native registry types (including unexpanded strings and byte arrays).
 # The prefix distinguishes an absent value from an existing empty string.
 function Set-TrackedRegistryValue {
@@ -70,7 +90,10 @@ function Set-TrackedRegistryValue {
             if ($matchesTarget) {
                 if ($BeforeWrite) { & $BeforeWrite $original }
                 if ($machinePath -and ($absent -or $store.GetValueKind("+$id") -eq 'String')) {
-                    [Environment]::SetEnvironmentVariable($Name, $original, 'Machine')
+                    Set-EnvironmentPreference $Name $original Machine
+                }
+                elseif ($absent -and $Name -eq 'IsPromoted' -and $RegPath -like 'HKCU:\Control Panel\NotifyIconSettings\*') {
+                    Remove-NotificationIconPromotion $key
                 }
                 elseif ($absent) { $key.DeleteValue($Name, $false) }
                 else { $key.SetValue($Name, $original, $store.GetValueKind("+$id")) }
@@ -100,7 +123,7 @@ function Set-TrackedRegistryValue {
         }
         $store.SetValue("=$id", $Value, $Type)
         if ($BeforeWrite) { & $BeforeWrite $Value }
-        if ($machinePath) { [Environment]::SetEnvironmentVariable($Name, $Value, 'Machine') }
+        if ($machinePath) { Set-EnvironmentPreference $Name $Value Machine }
         else { $key.SetValue($Name, $Value, $Type) }
         return 'Succeeded'
     } finally {
