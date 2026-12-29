@@ -4,12 +4,17 @@ vim.g.maplocalleader = " "
 
 -- 2. Bootstrap lazy.nvim
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not vim.uv.fs_stat(lazypath) then
-    vim.fn.system({
+if not vim.uv.fs_stat(lazypath .. "/lua/lazy/init.lua") then
+    local ok, output = pcall(vim.fn.system, {
         "git", "clone", "--filter=blob:none",
         "https://github.com/folke/lazy.nvim.git",
         "--branch=stable", lazypath,
     })
+    if not ok or vim.v.shell_error ~= 0 then
+        vim.notify("Failed to install lazy.nvim. Check Git and your connection, then restart Neovim.\n" .. output,
+            vim.log.levels.ERROR)
+        return
+    end
 end
 vim.opt.rtp:prepend(lazypath)
 
@@ -28,11 +33,16 @@ require("lazy").setup({
     -- Telescope (fuzzy finder)
     {
         "nvim-telescope/telescope.nvim",
-        tag = "0.1.8",
+        tag = "v0.2.2",
+        cmd = "Telescope",
+        keys = {
+            { "<leader>ff", "<cmd>Telescope find_files<CR>", desc = "Find Files" },
+            { "<leader>fg", "<cmd>Telescope live_grep<CR>",  desc = "Live Grep" },
+            { "<leader>fb", "<cmd>Telescope buffers<CR>",    desc = "Find Buffers" },
+            { "<leader>fh", "<cmd>Telescope help_tags<CR>",  desc = "Help Tags" },
+        },
         dependencies = { "nvim-lua/plenary.nvim" },
-        config = function()
-            require("telescope").setup({})
-        end,
+        opts = {},
     },
 })
 
@@ -55,12 +65,6 @@ vim.opt.incsearch  = true   -- show matches as you type
 -- 5. Keymaps
 vim.keymap.set("i", "jk", "<Esc>")
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>")
-vim.keymap.set("n", "<leader>q",  "<cmd>qa!<CR>", { desc = "Quit All" })
+vim.keymap.set("n", "<leader>q",  "<cmd>qa<CR>",  { desc = "Quit All" })
+vim.keymap.set("n", "<leader>Q",  "<cmd>qa!<CR>", { desc = "Discard Changes and Quit All" })
 vim.keymap.set("n", "<leader>wq", "<cmd>wq<CR>",  { desc = "Save and Quit" })
-
--- Telescope
-local telescope_builtin = require("telescope.builtin")
-vim.keymap.set("n", "<leader>ff", telescope_builtin.find_files, { desc = "Find Files" })
-vim.keymap.set("n", "<leader>fg", telescope_builtin.live_grep,  { desc = "Live Grep" })
-vim.keymap.set("n", "<leader>fb", telescope_builtin.buffers,    { desc = "Find Buffers" })
-vim.keymap.set("n", "<leader>fh", telescope_builtin.help_tags,  { desc = "Help Tags" })

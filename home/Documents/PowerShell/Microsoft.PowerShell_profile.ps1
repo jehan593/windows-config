@@ -861,8 +861,7 @@ function cup
     Write-Host "`n>Betterfox" -ForegroundColor Blue
     try
     {
-        $profilesPath = "$env:APPDATA\Mozilla\Firefox\Profiles"
-        $profiles  = Get-ChildItem $profilesPath -Directory -ErrorAction SilentlyContinue
+        $profiles = @(_GetBetterfoxProfiles)
         if ($profiles.Count -eq 0)
         { Write-Host "No Firefox profiles found" -ForegroundColor Red }
         else
@@ -871,7 +870,6 @@ function cup
             if ($foxJob)
             {
                 try { $fox = Receive-Job $foxJob -Wait -ErrorAction Stop } catch { $fox = $null }
-                Remove-Job $foxJob -Force -ErrorAction SilentlyContinue
             }
             if (-not $fox) { $fox = _GetBetterfoxUserJs }
             $newHash = $fox.Hash
@@ -880,7 +878,7 @@ function cup
             foreach ($prof in $profiles)
             {
                 $jsPath = Join-Path $prof.FullName "user.js"
-                $current = (Test-Path $jsPath) -and (_GetSha256 ((Get-Content $jsPath -Raw) -replace "`r`n", "`n").TrimEnd()) -eq $newHash
+                $current = _TestBetterfoxCurrent $jsPath $newHash
                 if (-not $current)
                 { $behind += $prof.Name }
             }
@@ -896,6 +894,7 @@ function cup
         }
     }
     catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
+    finally { if ($foxJob) { Remove-Job $foxJob -Force -ErrorAction SilentlyContinue } }
 
     Write-Host "`n>Martian Mono Nerd Font" -ForegroundColor Blue
     try
@@ -1045,8 +1044,7 @@ function ups
 # caller can print with full colors.
 function _UpfCompute
 {
-    $profilesPath = "$env:APPDATA\Mozilla\Firefox\Profiles"
-    $profiles = @(Get-ChildItem $profilesPath -Directory -ErrorAction SilentlyContinue)
+    $profiles = @(_GetBetterfoxProfiles)
     if ($profiles.Count -eq 0) { return @{ Status = 'none' } }
 
     $fox = _GetBetterfoxUserJs
@@ -1058,19 +1056,16 @@ function _UpfCompute
     foreach ($prof in $profiles)
     {
         $jsPath = Join-Path $prof.FullName "user.js"
-        if ((Test-Path $jsPath) -and ((_GetSha256 ((Get-Content $jsPath -Raw) -replace "`r`n", "`n").TrimEnd()) -eq $newHash))
-        { $current++; continue }
-
-        $outcome = 'updated'
         try
         {
-            [System.IO.File]::WriteAllText($jsPath, $content, (New-Object System.Text.UTF8Encoding($false)))
+            if (_TestBetterfoxCurrent $jsPath $newHash) { $current++; continue }
+            _WriteBetterfoxFile $jsPath $content "$jsPath.windows-config.bak"
+            $results.Add([pscustomobject]@{ Name = $prof.Name; Outcome = 'updated' })
         }
         catch
         {
-            $outcome = 'failed'
+            $results.Add([pscustomobject]@{ Name = $prof.Name; Outcome = 'failed'; Error = $_.Exception.Message })
         }
-        $results.Add([pscustomobject]@{ Name = $prof.Name; Outcome = $outcome })
     }
     return @{ Status = 'ok'; Results = @($results); Current = $current; Offline = $fox.Offline }
 }
@@ -1091,7 +1086,7 @@ function upf
         if ($res.Outcome -eq 'updated')
         { Write-Host "Updated profile: $($res.Name)" -ForegroundColor Green }
         else
-        { Write-Host "Failed profile: $($res.Name)" -ForegroundColor Red; $failed++ }
+        { Write-Host "Failed profile: $($res.Name) $($res.Error)" -ForegroundColor Red; $failed++ }
     }
 
     if ($r.Current -gt 0) {
@@ -1213,11 +1208,6 @@ function uprep
     }
     if ($failed) { throw "One or more repository pulls failed" }
     if (-not $anyUpdated) { Write-Host "Up to date" -ForegroundColor Green }
-}
-
-function topgrade {
-    _RequireApplication gsudo,topgrade
-    gsudo topgrade $args
 }
 
 # ==============================================================================

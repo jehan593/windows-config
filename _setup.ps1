@@ -304,6 +304,7 @@ Invoke-SetupStep Personalization 'Wallpaper slideshow' {
         Where-Object { $_.Extension -in '.jpg', '.jpeg', '.png', '.bmp' }
     if (!$images) { throw "No images found in $wallpaperDir" }
     Add-Type -Path "$ConfigPath\helpers\WallpaperSlideshow.cs"
+    if ([WallpaperSlideshow]::IsConfigured($wallpaperDir, 600000)) { return 'Current' }
     [WallpaperSlideshow]::SetFolder($wallpaperDir, 600000)
 }
 Invoke-SetupStep Personalization 'Lock screen' {

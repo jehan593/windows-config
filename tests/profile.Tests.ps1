@@ -83,15 +83,40 @@ try {
     inst -Refresh 6>$null
     Assert ((Get-Content $cache) -eq 'New.App' -and $script:picked -eq 'New.App') 'Successful refresh did not replace cache'
 
+    # Keep downloads, caches and all Firefox profiles inside this test.
+    $prefs = (1..65 | ForEach-Object { 'user_pref("test.' + $_ + '", true);' }) -join [Environment]::NewLine
+    $valid = @"
+/*************
+ * Betterfox *
+ * version: 154 *
+ *************/
+$prefs
+user_pref("browser.search.suggest.enabled", false);
+user_pref("test.string", "with \"quotes\""); // inline comment
+/*************
+ * END: BETTERFOX *
+ *************/
+"@
+    $body = $valid
+    $cacheDir = "$root\windows-config-files\ps-cache"
+    $bodyPath = "$cacheDir\betterfox_user.js"
+    $tagPath = "$cacheDir\betterfox_etag.txt"
     function Invoke-WebRequest {
-        if ($status -eq 200) { return @{Content='// sample'; Headers=@{ETag='e1'}} }
+        param($Uri, $Headers, [switch]$UseBasicParsing)
+        $script:requestTag = $Headers['If-None-Match']
+        if ($status -eq 200) { return @{Content=$body; Headers=@{ETag=@('e1')}} }
         $response = [Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]$status)
         throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Test response', $response)
     }
     $status = 200
     $fresh = _GetBetterfoxUserJs
+    Assert (!$script:requestTag -and [IO.File]::ReadAllText($bodyPath) -ceq $valid) 'Unexpected first request or cached body'
+    Assert (!$fresh.Content.Contains('browser.search.suggest.enabled')) 'Removed preference was deployed'
+    $overrides = [IO.File]::ReadAllText("$ConfigPath\data\firefox\overrides.txt").Trim().ReplaceLineEndings("`n")
+    Assert ($fresh.Content.EndsWith($overrides)) 'Local overrides absent or applied before upstream settings'
     $status = 304
     $same = _GetBetterfoxUserJs
+    Assert ($script:requestTag -ceq 'e1') 'Valid cache did not send its ETag'
     Assert (!$fresh.Offline -and !$same.Offline -and $fresh.Hash -eq $same.Hash) 'HTTP 304 did not validate the cache'
     $status = 503
     $stale = _GetBetterfoxUserJs
@@ -100,11 +125,74 @@ try {
         function Invoke-WebRequest { throw 'Network unavailable' }
         Assert (_GetBetterfoxUserJs).Offline 'Network failure was treated as a validated cache'
     }
-    $null = New-Item -ItemType Directory -Path "$root\Mozilla\Firefox\Profiles\test" -Force
+    $firefox = "$root\Mozilla\Firefox"
+    $js = "$firefox\Profiles\test\user.js"
+    $backup = "$js.windows-config.bak"
+    $external = "$root\other profile"
+    $ignored = "$firefox\Profiles\ignored"
+    $null = New-Item -ItemType Directory -Path "$firefox\Profiles\test",$external,$ignored -Force
+    Assert ((_UpfCompute).Status -eq 'none') 'Unregistered profile selected without profiles.ini'
+    [IO.File]::WriteAllText("$firefox\profiles.ini", @"
+[Install1234]
+Path=Profiles/ignored
+IsRelative=1
+[Profile0]
+IsRelative=1
+Path=Profiles/test
+[Profile1]
+Path=$external
+IsRelative=0
+[Profile2]
+IsRelative=1
+Path=Profiles/test/
+[Profile3]
+IsRelative=1
+Path=Profiles/missing
+[Profile4]
+IsRelative=1
+Path=../Firefox/Profiles/ignored
+"@)
+    Assert (@(_GetBetterfoxProfiles).Count -eq 2) 'Profiles missing, duplicated or selected incorrectly'
     $update = _UpfCompute
     Assert ($update.Offline -and $update.Results[0].Outcome -eq 'updated') 'Offline update lost cache fallback'
+    Assert ((_TestBetterfoxCurrent $js $fresh.Hash) -and (_TestBetterfoxCurrent "$external\user.js" $fresh.Hash)) 'Registered profiles were skipped'
+    Assert (![IO.File]::Exists("$ignored\user.js") -and ![IO.File]::Exists($backup)) 'Unexpected profile write or first-run backup'
     $message = upf -Precomputed (_UpfCompute) 6>&1 | Out-String
     Assert ($message -match 'cached settings' -and $message -notmatch 'up to date') 'Offline update claimed freshness'
+
+    $status = 200
+    [IO.File]::WriteAllText($js, 'original')
+    foreach ($body in '', '<html>error</html>', 'user_pref("test", true);', $valid.Substring(0,$valid.Length - 25),
+        $valid.Replace($prefs, 'user_pref("only", true);'), $valid.Replace('true);', 'invalid);')) {
+        $failure = $null
+        try { $null = _UpfCompute } catch { $failure = $_.Exception.Message }
+        Assert ($failure -like 'Invalid or incomplete Betterfox*') 'Bad download accepted'
+        Assert ([IO.File]::ReadAllText($bodyPath) -ceq $valid -and [IO.File]::ReadAllText($tagPath) -ceq 'e1') 'Bad download changed cache'
+        Assert ([IO.File]::ReadAllText($js) -ceq 'original' -and ![IO.File]::Exists($backup)) 'Bad download changed profile'
+    }
+    [IO.File]::WriteAllText($bodyPath, '<html>broken cache</html>')
+    $status = 503
+    $failed = $false
+    try { $null = _UpfCompute } catch { $failed = $true }
+    Assert ($failed -and !$script:requestTag) 'Invalid cache used offline or sent an ETag'
+    $status = 200
+    $body = $valid
+    $update = _UpfCompute
+    Assert (!$script:requestTag -and $update.Current -eq 1 -and $update.Results[0].Outcome -eq 'updated') 'Could not recover from corrupt cache'
+    Assert ([IO.File]::ReadAllText($backup) -ceq 'original') 'Original user.js was not preserved'
+    [IO.File]::WriteAllText($js, $fresh.Content.ReplaceLineEndings("`r`n") + "`r`n")
+    Assert ((_UpfCompute).Current -eq 2 -and [IO.File]::ReadAllText($backup) -ceq 'original') 'Rerun replaced files or lost backup'
+
+    # Allow reads but block replacement, including on the second update with an existing backup.
+    $body = $valid.Replace('test.1"', 'test.changed"')
+    $lock = [IO.File]::Open($js, 'Open', 'Read', 'Read')
+    try { $update = _UpfCompute } finally { $lock.Dispose() }
+    Assert ($update.Results[0].Outcome -eq 'failed' -and $update.Results[0].Error) 'Locked destination reported success'
+    Assert ($update.Results[1].Outcome -eq 'updated') 'One locked file prevented the other profile updating'
+    Assert ((_TestBetterfoxCurrent $js $fresh.Hash) -and [IO.File]::ReadAllText($backup) -ceq 'original') 'Locked replacement lost the file or backup'
+    Assert (!(Get-ChildItem "$firefox\Profiles\test" -Filter '*.tmp')) 'Temporary file left after failed update'
+    $retry = _UpfCompute
+    Assert ($retry.Current -eq 1 -and $retry.Results[0].Outcome -eq 'updated' -and (_TestBetterfoxCurrent $backup $fresh.Hash)) 'Retry did not keep the previous version'
 
     function Get-CimInstance {
         [CmdletBinding()] param($ClassName,$Filter)
