@@ -14,6 +14,7 @@ In reviews using this file, briefly mention relevant standing preferences as int
 - Keep Microsoft Store automatic updates and Delivery Optimization peer sharing editable. Preserve the existing setup preferences and avoid policies that lock the controls.
 - Keep Codex setup scoped to the standalone profile. The extra T3-managed profiles are temporary.
 - Restore saved Windows Terminal settings, managed registry values and service startup preferences on reset. Preserve later edits and leave untracked settings alone.
+- Keep the UTC hardware clock tweak in the normal `twk` confirmation. Do not add a separate prompt for it.
 
 ## Review priorities
 

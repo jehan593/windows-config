@@ -16,6 +16,28 @@ $ErrorActionPreference = 'Stop'
 }
 
 $items = Get-TwkTweaks
+& {
+    # Exercise the real selection and confirmation flow without elevation or live status checks.
+    $previousPath = $env:WINDOWS_CONFIG_PATH
+    $env:WINDOWS_CONFIG_PATH = (Resolve-Path "$PSScriptRoot\..").Path
+    function Get-TestRows($pool) { $pool.Number }
+    Set-Alias -Name Get-TwkMenuRows -Value Get-TestRows -Scope Local
+    function fzf { $input | Where-Object { $_ -in $numbers } }
+    function gsudo { throw 'Unexpected elevation' }
+    function gsudo.exe { $calls.Add($args[$args.IndexOf('-Ids') + 1]); $script:LASTEXITCODE = 0 }
+    function Read-Host($Prompt) { $prompts.Add($Prompt); return '' }
+    try {
+        foreach ($ids in 'UtcClock','LongPaths,UtcClock') {
+            $numbers = ($items | Where-Object Id -in ($ids -split ',')).Number
+            $prompts = [Collections.Generic.List[string]]::new()
+            $calls = [Collections.Generic.List[string]]::new()
+            & "$PSScriptRoot\..\tools\twk.ps1" 6>$null
+            if (($prompts -join ',') -ne 'Proceed with apply? [Y/n]' -or $calls.Count -ne 1 -or $calls[0] -ne $ids) {
+                throw "Expected one confirmation and one batch for $ids"
+            }
+        }
+    } finally { $env:WINDOWS_CONFIG_PATH = $previousPath }
+}
 if ('HKLM:\SYSTEM\Maps' -in $items.Keys.path) { throw 'Legacy offline Maps registry tweak returned' }
 if (($items.Id | Sort-Object -Unique).Count -ne $items.Count) { throw 'Duplicate tweak IDs' }
 foreach ($i in 0..($items.Count - 1)) {

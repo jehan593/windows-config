@@ -43,15 +43,6 @@ $chosen = @($pool | Where-Object { $_.Number -in $selectedNumbers })
 
 if ($chosen.Count -eq 0) { return }
 
-if (!$Reset -and 'UtcClock' -in $chosen.Id) {
-    $reply = Read-Host 'Windows time can shift after reboot. Is the hardware clock set to UTC? [y/N]'
-    if ($reply -notmatch '^(y|yes)$') {
-        Write-Host 'Skipping UTC hardware clock.' -ForegroundColor Yellow
-        $chosen = @($chosen | Where-Object Id -ne UtcClock)
-        if (!$chosen.Count) { return }
-    }
-}
-
 _Show-Preview -Items $chosen -IsReset:$Reset
 
 if (-not (_Invoke-Confirm "Proceed with ${actionLabel}? [Y/n]")) {
