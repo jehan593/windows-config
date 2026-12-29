@@ -2,54 +2,81 @@
 # 1. ENVIRONMENT & INITIALIZATION
 # ==============================================================================
 $ConfigPath = $env:WINDOWS_CONFIG_PATH
-. "$ConfigPath\helpers\dep-checker.ps1"
-
-$missingDeps = @(_TestDependencies -Commands "starship", "fzf", "git", "fd", "gsudo", "winget", "topgrade", "exiftool")
-if ($missingDeps.Count -gt 0)
-{
-    foreach ($dep in $missingDeps) { Write-Host "$dep not found" -ForegroundColor Red }
-    Write-Host "Profile loading failed due to missing dependencies." -ForegroundColor Red
-    return
-}
-
-. "$ConfigPath\helpers\keep-awake.ps1"
+# Optional programs are resolved only by the commands that use them.
 . "$ConfigPath\helpers\repo-list.ps1"
 . "$ConfigPath\helpers\font-install.ps1"
 . "$ConfigPath\helpers\betterfox.ps1"
 
 $env:FZF_DEFAULT_OPTS = '--exact --cycle --border=rounded --color=bg+:#3b4252,bg:#2e3440,spinner:#81a1c1,hl:#c2a166,fg:#d8dee9,header:#5e81ac,info:#b48ead,pointer:#88c0d0,marker:#ebcb8b,fg+:#e5e9f0,prompt:#81a1c1,hl+:#ebcb8b,border:#4c566a --bind "ctrl-a:toggle-all"'
 
+function _WriteProfileCache([string]$Path, [string[]]$Lines)
+{
+    # Keep the last good file visible to concurrent shells until the write succeeds.
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
+    $tmp = "$Path.$([guid]::NewGuid()).tmp"
+    try {
+        [IO.File]::WriteAllLines($tmp, $Lines)
+        [IO.File]::Move($tmp, $Path, $true)
+    }
+    finally { [IO.File]::Delete($tmp) }
+}
+
 function Import-CachedCommand
 {
     param([string]$Command, [string]$CacheName)
-    $src = (Get-Command $Command -ErrorAction SilentlyContinue)?.Source
-    if (-not $src) { return }
+    $src = Get-Command $Command -CommandType Application -ErrorAction Ignore | Select-Object -First 1
+    if (-not $src) { return $false }
 
-    $cacheDir = "$env:LOCALAPPDATA\windows-config-files\ps-cache"
-    $null = New-Item -ItemType Directory -Path $cacheDir -Force
-    $cache = "$cacheDir\$CacheName.ps1"
-
-    if (-not (Test-Path $cache) -or (Get-Item $src).LastWriteTime -gt (Get-Item $cache).LastWriteTime)
-    {
-        & $Command init powershell | Set-Content $cache -Encoding utf8
+    try {
+        $exe = [IO.FileInfo]::new($src.Source)
+        $cache = "$env:LOCALAPPDATA\windows-config-files\ps-cache\$CacheName.ps1"
+        $stamp = "# $($exe.FullName) $($exe.LastWriteTimeUtc.Ticks) $($exe.Length)"
+        if (-not [IO.File]::Exists($cache) -or (Get-Content -LiteralPath $cache -TotalCount 1 -ErrorAction Stop) -cne $stamp) {
+            $options = @('init', 'powershell')
+            if ($Command -eq 'starship') { $options += '--print-full-init' }
+            $lines = @(& $exe.FullName @options)
+            if ($LASTEXITCODE -ne 0 -or -not ($lines -join '').Trim()) { throw 'Empty or failed initialization' }
+            $null = [scriptblock]::Create(($lines -join [Environment]::NewLine))
+            _WriteProfileCache $cache (@($stamp) + $lines)
+        }
+        $null = . $cache
+        return $true
     }
-    . $cache
+    catch {
+        Write-Warning "Could not initialize $Command. $($_.Exception.Message)"
+        return $false
+    }
 }
 
-Import-CachedCommand -Command "starship" -CacheName "starship_init"
+# Only wrap a freshly initialized prompt. On a second load the existing
+# prompt may already be our wrapper or the zoxide hook.
+$_origPromptDef = if (Import-CachedCommand -Command "starship" -CacheName "starship_init") {
+    (Get-Item Function:\prompt).ScriptBlock
+}
+
+Register-ArgumentCompleter -Native -CommandName winget -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    if (-not (Get-Command winget -CommandType Application -ErrorAction Ignore)) { return }
+    $position = $cursorPosition - $commandAst.Extent.StartOffset
+    winget complete --word="$wordToComplete" --commandline $commandAst.ToString() --position $position 2>$null |
+        ForEach-Object { if ($_) { [Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) } }
+}
 
 # ==============================================================================
 # 2. DEFERRED LOADING
 # ==============================================================================
 $_deferredWork = {
-    Import-Module Terminal-Icons -ErrorAction SilentlyContinue
-    Import-CachedCommand -Command "zoxide"   -CacheName "zoxide_init"
-    Add-Type -AssemblyName Microsoft.VisualBasic
-    Set-PSReadLineOption -PredictionSource HistoryAndPlugin
-    Set-PSReadLineOption -PredictionViewStyle Inline
+    if (-not $script:_iconsScheduled) {
+        $null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action {
+            Import-Module Terminal-Icons -Global -ErrorAction SilentlyContinue
+        }
+        $script:_iconsScheduled = $true
+    }
+    $null = Import-CachedCommand -Command "zoxide" -CacheName "zoxide_init"
+    if (-not [Console]::IsOutputRedirected -and (Get-Command Set-PSReadLineOption -ErrorAction Ignore)) {
+        Set-PSReadLineOption -PredictionSource HistoryAndPlugin -PredictionViewStyle InlineView
+    }
 }
-
-$_origPromptDef = (Get-Item Function:\prompt -ErrorAction SilentlyContinue)?.ScriptBlock
 
 function prompt
 {
@@ -58,12 +85,21 @@ function prompt
         & $script:_deferredWork
         $script:_deferredWork = $null
     }
-    if ($script:_origPromptDef) { & $script:_origPromptDef } else { "PS $($PWD.Path)> " }
+    if ($script:_origPromptDef) { & $script:_origPromptDef } else { "PS $PWD$('>' * ($nestedPromptLevel + 1)) " }
 }
 
 # ==============================================================================
 # 3. INTERNAL HELPERS
 # ==============================================================================
+function _RequireApplication([string[]]$Names)
+{
+    foreach ($name in $Names) {
+        if (-not (Get-Command $name -CommandType Application -ErrorAction Ignore)) {
+            throw "$name is required for this command."
+        }
+    }
+}
+
 function _WingetAction
 {
     param([string]$Verb, [string[]]$Ids, [string[]]$ExtraArgs = @(), [switch]$Batch)
@@ -79,7 +115,11 @@ function _WingetAction
 
         Write-Host ""
         winget $Verb -e @Ids --interactive @ExtraArgs
-        [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory($cmdEntry)
+        $code = $LASTEXITCODE
+        if ('Microsoft.PowerShell.PSConsoleReadLine' -as [type]) {
+            [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory($cmdEntry)
+        }
+        if (-not (_WinGetSucceeded $code $Verb)) { throw "WinGet $Verb batch failed (exit $code)" }
         return
     }
 
@@ -88,22 +128,25 @@ function _WingetAction
     {
         Write-Host ""
         winget $Verb --id $id --exact --interactive @ExtraArgs
-        if ($Verb -eq 'upgrade' -and -not (_WinGetUpgradeSucceeded $LASTEXITCODE)) {
-            $failedIds += $id
+        if (-not (_WinGetSucceeded $LASTEXITCODE $Verb)) {
+            $failedIds += "$id (exit $LASTEXITCODE)"
         }
 
         $argsStr = if ($ExtraArgs) { " " + ($ExtraArgs -join " ") } else { "" }
         $cmdEntry = "winget $Verb --id $id --exact --interactive$argsStr"
 
-        [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory($cmdEntry)
+        if ('Microsoft.PowerShell.PSConsoleReadLine' -as [type]) {
+            [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory($cmdEntry)
+        }
     }
-    if ($failedIds.Count) { throw "WinGet upgrades failed for $($failedIds -join ', ')" }
+    if ($failedIds.Count) { throw "WinGet $Verb failed for $($failedIds -join ', ')" }
 }
 
-function _WinGetUpgradeSucceeded($Code)
+function _WinGetSucceeded($Code, $Verb)
 {
-    # An app may have updated itself since the preview.
-    if ($Code -in @(0, 0x8A15002B, 0x8A150061)) { return $true }
+    if ($Code -eq 0) { return $true }
+    if ($Verb -eq 'upgrade' -and $Code -eq 0x8A15002B) { return $true }
+    if ($Verb -in 'install','upgrade' -and $Code -eq 0x8A150061) { return $true }
     if ($Code -in @(3010, 1641, 0x8A150109, 0x8A15010B)) {
         Write-Host "WinGet reported a required or initiated restart." -ForegroundColor Yellow
         return $true
@@ -143,6 +186,7 @@ function .. { Set-Location .. }
 function ... { Set-Location ../.. }
 
 function trash {
+    Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction Stop
     foreach ($item in $args) {
         $path = Get-Item -LiteralPath $item -Force -ErrorAction SilentlyContinue
         try {
@@ -163,40 +207,44 @@ function sz {
         [string]$path = "."
     )
 
-    # -Strict surfaces access-denied instead of swallowing it, so un-elevated
-    # attempts detect when to escalate without spawning gsudo every call.
-    $sizeScript = {
-        param($targetPath, [switch]$Strict)
-        $eap = if ($Strict) { 'Stop' } else { 'SilentlyContinue' }
+    begin {
+        # -Strict surfaces access-denied instead of swallowing it, so un-elevated
+        # attempts detect when to escalate without spawning gsudo every call.
+        $sizeScript = {
+            param($targetPath, [switch]$Strict)
+            $eap = if ($Strict) { 'Stop' } else { 'SilentlyContinue' }
 
-        $obj = Get-Item -LiteralPath $targetPath -ErrorAction Stop
-        $fullName = $obj.FullName
-        $size = 0
-        if ($obj.PSIsContainer) {
-            $size = (Get-ChildItem -Path $fullName -Recurse -Force -File -ErrorAction $eap |
-                     Measure-Object -Property Length -Sum).Sum
-            if ($null -eq $size) { $size = 0 }
-        } else {
-            $size = $obj.Length
+            $obj = Get-Item -LiteralPath $targetPath -ErrorAction Stop
+            $fullName = $obj.FullName
+            $size = 0
+            if ($obj.PSIsContainer) {
+                $size = (Get-ChildItem -LiteralPath $fullName -Recurse -Force -File -ErrorAction $eap |
+                         Measure-Object -Property Length -Sum).Sum
+                if ($null -eq $size) { $size = 0 }
+            } else {
+                $size = $obj.Length
+            }
+
+            $friendlySize = if ($size -lt 1KB) { "$size bytes" }
+                            elseif ($size -lt 1MB) { "{0:N2} KB" -f ($size / 1KB) }
+                            elseif ($size -lt 1GB) { "{0:N2} MB" -f ($size / 1MB) }
+                            else { "{0:N2} GB" -f ($size / 1GB) }
+
+            Write-Host "$friendlySize ($fullName)"
         }
-
-        $friendlySize = if ($size -lt 1KB) { "$size bytes" }
-                        elseif ($size -lt 1MB) { "{0:N2} KB" -f ($size / 1KB) }
-                        elseif ($size -lt 1GB) { "{0:N2} MB" -f ($size / 1MB) }
-                        else { "{0:N2} GB" -f ($size / 1GB) }
-
-        Write-Host "$friendlySize ($fullName)"
     }
-
-    try {
-        & $sizeScript $path -Strict
-    }
-    catch [System.UnauthorizedAccessException] {
-        Write-Host "Access denied, retrying elevated..." -ForegroundColor Yellow
-        gsudo $sizeScript -args $path
-    }
-    catch {
-        Write-Host "Failed: $_" -ForegroundColor Red
+    process {
+        try {
+            & $sizeScript $path -Strict
+        }
+        catch [System.UnauthorizedAccessException] {
+            _RequireApplication gsudo
+            Write-Host "Access denied, retrying elevated..." -ForegroundColor Yellow
+            gsudo $sizeScript -args $path
+        }
+        catch {
+            Write-Host "Failed: $_" -ForegroundColor Red
+        }
     }
 }
 
@@ -216,6 +264,7 @@ function cleanimg
 {
     if (-not $args) { Write-Host "Usage: cleanimg <image>..." -ForegroundColor Yellow; return }
 
+    _RequireApplication exiftool
     foreach ($img in $args)
     {
         $filePath = (Get-Item -LiteralPath $img -ErrorAction SilentlyContinue)?.FullName
@@ -271,6 +320,7 @@ function gsudop
         [Parameter(ValueFromRemainingArguments = $true)]
         [string[]]$CommandArgs
     )
+    _RequireApplication gsudo
     if ($CommandArgs.Count -eq 1) {
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($CommandArgs[0]))
         gsudo --loadProfile pwsh -EncodedCommand $encoded
@@ -285,19 +335,24 @@ function gsudop
 
 function cleanup
 {
+    _RequireApplication gsudo
     gsudo {
         param($userTemp, $sysTemp)
         Write-Host "`n>DISM Cleanup" -ForegroundColor Blue
         try {
             dism.exe /online /Cleanup-Image /StartComponentCleanup
+            if ($LASTEXITCODE -eq 3010) { Write-Host "DISM cleanup requires a restart" -ForegroundColor Yellow }
+            elseif ($LASTEXITCODE -ne 0) { throw "Exit code $LASTEXITCODE" }
         } catch {
             Write-Host "DISM Failed: $($_.Exception.Message)" -ForegroundColor Red
         }
 
         Write-Host "`n>Disk Cleanup" -ForegroundColor Blue
         try {
-            cleanmgr.exe /d C: /VERYLOWDISK
-            Write-Host "Disk Cleanup Started" -ForegroundColor Green
+            # Wait for the GUI executable so the exit code belongs to this run.
+            cleanmgr.exe /d C: /VERYLOWDISK | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Exit code $LASTEXITCODE" }
+            Write-Host "Disk Cleanup completed" -ForegroundColor Green
         } catch {
             Write-Host "Disk Cleanup Failed: $($_.Exception.Message)" -ForegroundColor Red
         }
@@ -328,6 +383,7 @@ function cleanup
 
 function fixgpu
 {
+    _RequireApplication gsudo
     gsudo {
         Write-Host "`n>GPU Processes Cleanup" -ForegroundColor Blue
         try {
@@ -391,31 +447,43 @@ function _SyscheckRow($level, $label, $value)
 function syscheck
 {
     $script:syscheckLevels = @()
-    $os = Get-CimInstance Win32_OperatingSystem
-
-    $battery = Get-CimInstance Win32_Battery | Select-Object -First 1
+    $os = $battery = $null
+    try { $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop }
+    catch { _SyscheckRow warn "OS" "could not be read" }
+    try { $battery = Get-CimInstance Win32_Battery -ErrorAction Stop | Select-Object -First 1 }
+    catch { _SyscheckRow warn "Battery" "could not be read" }
     $batteryScript = {
         $report = Join-Path $env:TEMP "syscheck-battery-$PID.html"
         powercfg /batteryreport /output $report | Out-Null
-        $html = Get-Content -Raw -LiteralPath $report -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $report -Force -ErrorAction SilentlyContinue
+        try {
+            if ($LASTEXITCODE -ne 0) { return }
+            $html = Get-Content -Raw -LiteralPath $report -ErrorAction Stop
+        }
+        finally { Remove-Item -LiteralPath $report -Force -ErrorAction SilentlyContinue }
         if ($html -match 'DESIGN CAPACITY</span></td><td>([\d,]+) mWh') { [pscustomobject]@{ Design = [int64]($Matches[1] -replace ',', ''); Full = $(if ($html -match 'FULL CHARGE CAPACITY</span></td><td>([\d,]+) mWh') { [int64]($Matches[1] -replace ',', '') }) } }
     }
     $batteryJob = $null
     $batteryNow = $null
     if ($battery) {
-        if (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue) { $batteryJob = Start-ThreadJob $batteryScript }
-        else { $batteryNow = & $batteryScript }
+        try { $batteryJob = Start-ThreadJob $batteryScript -ErrorAction Stop }
+        catch { try { $batteryNow = & $batteryScript } catch { $batteryNow = $null } }
     }
 
     Write-Host "`n>Services" -ForegroundColor Blue
-    $failed = @(Get-CimInstance Win32_Service -Filter "StartMode='Auto' AND State='Stopped'" |
-        Where-Object { $_.ExitCode -ne 0 } | ForEach-Object Name)
-    if ($failed.Count -eq 0) { _SyscheckRow ok "Failed services" "none" }
-    else { _SyscheckRow bad "Failed services" ($failed -join ', ') }
+    try {
+        $failed = @(Get-CimInstance Win32_Service -Filter "StartMode='Auto' AND State='Stopped'" -ErrorAction Stop |
+            Where-Object { $_.ExitCode -ne 0 } | ForEach-Object Name)
+        if ($failed.Count -eq 0) { _SyscheckRow ok "Failed services" "none" }
+        else { _SyscheckRow bad "Failed services" ($failed -join ', ') }
+    }
+    catch { _SyscheckRow warn "Failed services" "could not be read" }
 
     Write-Host "`n>Disk usage" -ForegroundColor Blue
-    foreach ($v in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object Size -gt 0)) {
+    try { $volumes = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop | Where-Object Size -gt 0) }
+    catch { $volumes = @() }
+    if (-not $volumes.Count) { _SyscheckRow warn "Disk usage" "could not be read" }
+    foreach ($v in $volumes) {
+        if ($null -eq $v.FreeSpace) { _SyscheckRow warn $v.DeviceID "free space unavailable"; continue }
         $used = [math]::Floor(100 - $v.FreeSpace * 100 / $v.Size)
         $free = [math]::Round($v.FreeSpace / 1GB, 1)
         $level = if ($used -ge 95) { 'bad' } elseif ($used -ge 85) { 'warn' } else { 'ok' }
@@ -423,7 +491,8 @@ function syscheck
     }
 
     Write-Host "`n>Disk health" -ForegroundColor Blue
-    $disks = @(Get-PhysicalDisk -ErrorAction SilentlyContinue)
+    try { $disks = @(Get-PhysicalDisk -ErrorAction Stop) }
+    catch { $disks = @() }
     if ($disks.Count -eq 0) { _SyscheckRow warn "Disks" "could not be read" }
     foreach ($d in $disks) {
         $level = switch ($d.HealthStatus) { 'Healthy' { 'ok' } 'Unhealthy' { 'bad' } default { 'warn' } }
@@ -431,38 +500,65 @@ function syscheck
     }
 
     Write-Host "`n>Memory" -ForegroundColor Blue
-    $totalMb = [int]($os.TotalVisibleMemorySize / 1KB)
-    $freeMb = [int]($os.FreePhysicalMemory / 1KB)
-    $mpct = [int](100 - $freeMb * 100 / $totalMb)
-    $level = if ($mpct -ge 90) { 'warn' } else { 'ok' }
-    _SyscheckRow $level "RAM" "$mpct% used · $freeMb MB available"
+    if ($os.TotalVisibleMemorySize -gt 0 -and $null -ne $os.FreePhysicalMemory) {
+        $freeMb = [int]($os.FreePhysicalMemory / 1KB)
+        $mpct = [int](100 - $os.FreePhysicalMemory * 100 / $os.TotalVisibleMemorySize)
+        $level = if ($mpct -ge 90) { 'warn' } else { 'ok' }
+        _SyscheckRow $level "RAM" "$mpct% used · $freeMb MB available"
+    }
+    else { _SyscheckRow warn "RAM" "could not be read" }
 
     if ($battery) {
         Write-Host "`n>Battery" -ForegroundColor Blue
         $onAc = $battery.BatteryStatus -in 2, 3, 6, 7, 8, 9
-        _SyscheckRow ok "Charge" "$($battery.EstimatedChargeRemaining)% · $(if ($onAc) { 'on AC power' } else { 'on battery' })"
-        $capacity = if ($batteryJob) { Receive-Job $batteryJob -Wait -AutoRemoveJob } else { $batteryNow }
+        if ($null -eq $battery.EstimatedChargeRemaining) { _SyscheckRow warn "Charge" "unknown" }
+        else { _SyscheckRow ok "Charge" "$($battery.EstimatedChargeRemaining)% · $(if ($onAc) { 'on AC power' } else { 'on battery' })" }
+        $capacity = $batteryNow
+        if ($batteryJob) {
+            try { $capacity = Receive-Job $batteryJob -Wait -ErrorAction Stop }
+            catch { $capacity = $null }
+            finally { Remove-Job $batteryJob -Force -ErrorAction SilentlyContinue }
+        }
         if ($capacity -and $capacity.Design -gt 0 -and $capacity.Full) {
             $health = [math]::Floor($capacity.Full * 100 / $capacity.Design)
             $level = if ($health -lt 80) { 'warn' } else { 'ok' }
             _SyscheckRow $level "Health" "$health% of design capacity"
         }
+        else { _SyscheckRow warn "Health" "could not be read" }
     }
 
     Write-Host "`n>System" -ForegroundColor Blue
-    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') {
-        _SyscheckRow warn "Restart" "Windows Update needs a restart"
-    } else {
-        _SyscheckRow ok "Restart" "not needed"
+    try {
+        if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' -ErrorAction Stop) {
+            _SyscheckRow warn "Restart" "Windows Update needs a restart"
+        } else {
+            _SyscheckRow ok "Restart" "no Windows Update request"
+        }
     }
+    catch { _SyscheckRow warn "Restart" "could not be checked" }
 
-    $timeStatus = (w32tm /query /status 2>$null) -join "`n"
-    if ($LASTEXITCODE -eq 0 -and $timeStatus -notmatch 'not synchronized') { _SyscheckRow ok "Clock" "synced" }
-    else { _SyscheckRow warn "Clock" "not synced" }
+    try {
+        $timeStatus = (w32tm /query /status 2>$null) -join "`n"
+        if ($LASTEXITCODE -ne 0 -or -not $timeStatus) { _SyscheckRow warn "Clock" "could not be checked" }
+        elseif ($timeStatus -match 'not synchronized') { _SyscheckRow warn "Clock" "not synced" }
+        else { _SyscheckRow ok "Clock" "synced" }
+    }
+    catch { _SyscheckRow warn "Clock" "could not be checked" }
 
-    $boot = $os.LastBootUpTime
-    $errCount = @(Get-WinEvent -FilterHashtable @{ LogName = 'System', 'Application'; Level = 1, 2; StartTime = $boot } -ErrorAction SilentlyContinue).Count
-    if ($errCount -gt 0) { _SyscheckRow warn "Events" "$errCount error(s) this boot (Event Viewer)" }
+    $errCount = $null
+    if ($os.LastBootUpTime) {
+        try {
+            $errCount = @(Get-WinEvent -FilterHashtable @{
+                LogName = 'System', 'Application'; Level = 1, 2; StartTime = $os.LastBootUpTime
+            } -ErrorAction Stop).Count
+        }
+        catch {
+            # Get-WinEvent raises this specific error for a successful empty query.
+            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound,*') { $errCount = 0 }
+        }
+    }
+    if ($null -eq $errCount) { _SyscheckRow warn "Events" "could not be checked" }
+    elseif ($errCount -gt 0) { _SyscheckRow warn "Events" "$errCount error(s) this boot (Event Viewer)" }
     else { _SyscheckRow ok "Events" "no errors this boot" }
 
     $bad = @($script:syscheckLevels | Where-Object { $_ -eq 'bad' }).Count
@@ -495,6 +591,7 @@ function _FzfWingetPicker
         [string]$Prompt
     )
 
+    _RequireApplication fzf
     $fzfArgs = @(
         "--multi", "--reverse",
         "--header", $Header,
@@ -528,22 +625,26 @@ function inst
         [switch]$Refresh
     )
 
+    _RequireApplication winget,fzf
     $cacheFile = "$env:LOCALAPPDATA\windows-config-files\winget_search_cache.txt"
-    $null = New-Item -ItemType Directory -Path "$env:LOCALAPPDATA\windows-config-files" -Force
-
-    if ($Refresh)
-    {
-        Remove-Item $cacheFile -ErrorAction SilentlyContinue
-        Write-Host "Cache cleared" -ForegroundColor Green
-    }
-
-    if (-not (Test-Path $cacheFile) -or (Get-Item $cacheFile).LastWriteTime -lt (Get-Date).AddDays(-7))
-    {
+    $cached = Get-Item -LiteralPath $cacheFile -ErrorAction Ignore
+    if ($Refresh -or -not $cached.Length -or $cached.LastWriteTime -lt (Get-Date).AddDays(-7)) {
         Write-Host "Fetching package list..." -ForegroundColor Gray
-        Find-WinGetPackage -Source winget | ForEach-Object { $_.Id } | Set-Content $cacheFile
+        try {
+            $newIds = @(Find-WinGetPackage -Source winget -ErrorAction Stop | ForEach-Object {
+                if ([string]::IsNullOrWhiteSpace($_.Id)) { throw 'Invalid package ID' }
+                $_.Id
+            })
+            if (-not $newIds.Count) { throw 'Empty package list' }
+            _WriteProfileCache $cacheFile $newIds
+        }
+        catch {
+            if (-not $cached.Length) { throw }
+            Write-Warning "Using the previous WinGet list. $($_.Exception.Message)"
+        }
     }
 
-    $cacheIds = Get-Content $cacheFile
+    $cacheIds = Get-Content -LiteralPath $cacheFile -ErrorAction Stop
     $ids = _FzfWingetPicker -Ids $cacheIds -Header "[Ctrl-P]: Preview Info | [Tab]: Multi-select"
     if (-not $ids.Count) { return }
 
@@ -556,7 +657,8 @@ function inst
 
 function uinst
 {
-    $allIds = Get-WinGetPackage | Select-Object -ExpandProperty Id
+    _RequireApplication winget,fzf
+    $allIds = Get-WinGetPackage -ErrorAction Stop | Select-Object -ExpandProperty Id
     $ids = _FzfWingetPicker -Ids $allIds -Header "[Ctrl-P]: Preview Info | [Tab]: Multi-select | [Ctrl-A]: Toggle All"
     if (-not $ids.Count) { return }
 
@@ -571,6 +673,7 @@ function upp
 {
     param([switch]$all)
 
+    _RequireApplication winget
     $updates = @(_WingetUpgradePackages)
     if (-not $updates.Count) { Write-Host "Up to date" -ForegroundColor Green; return }
 
@@ -605,8 +708,10 @@ function upp
                      '--accept-package-agreements', '--accept-source-agreements')
         winget @options
         $code = $LASTEXITCODE
-        [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory("winget $($options -join ' ')")
-        if (-not (_WinGetUpgradeSucceeded $code)) { throw "WinGet upgrade failed (exit $code)" }
+        if ('Microsoft.PowerShell.PSConsoleReadLine' -as [type]) {
+            [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory("winget $($options -join ' ')")
+        }
+        if (-not (_WinGetSucceeded $code 'upgrade')) { throw "WinGet upgrade failed (exit $code)" }
     }
     else
     {
@@ -735,7 +840,7 @@ function cup
         $foxJob = try { Start-ThreadJob {
             $ConfigPath = $using:ConfigPath
             . "$ConfigPath\helpers\betterfox.ps1"
-            _GetSha256 (_GetBetterfoxUserJs)
+            _GetBetterfoxUserJs
         } } catch { $null }
         $fontJob = try { Start-ThreadJob {
             . "$using:ConfigPath\helpers\font-install.ps1"
@@ -764,13 +869,15 @@ function cup
         { Write-Host "No Firefox profiles found" -ForegroundColor Red }
         else
         {
-            $newHash = $null
+            $fox = $null
             if ($foxJob)
             {
-                try { $newHash = @(Receive-Job $foxJob -Wait -ErrorAction Stop) | Select-Object -First 1 } catch { $newHash = $null }
+                try { $fox = Receive-Job $foxJob -Wait -ErrorAction Stop } catch { $fox = $null }
                 Remove-Job $foxJob -Force -ErrorAction SilentlyContinue
             }
-            if (-not $newHash) { $newHash = _GetBetterfoxHash }
+            if (-not $fox) { $fox = _GetBetterfoxUserJs }
+            $newHash = $fox.Hash
+            if ($fox.Offline) { Write-Host "Betterfox unavailable. Comparing against cached settings." -ForegroundColor Yellow }
             $behind = @()
             foreach ($prof in $profiles)
             {
@@ -779,8 +886,10 @@ function cup
                 if (-not $current)
                 { $behind += $prof.Name }
             }
-            if ($behind.Count -eq 0)
-            { Write-Host "Up to date" -ForegroundColor Green }
+            if ($behind.Count -eq 0) {
+                if ($fox.Offline) { Write-Host "Profiles match the cache" -ForegroundColor Yellow }
+                else { Write-Host "Up to date" -ForegroundColor Green }
+            }
             else
             {
                 Write-Host "New or outdated profile(s), run 'upf'" -ForegroundColor Yellow
@@ -807,6 +916,10 @@ function cup
     catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
 
     Write-Host "`n>Cloned Repos" -ForegroundColor Blue
+    if (-not (Get-Command git -CommandType Application -ErrorAction Ignore)) {
+        Write-Host "Git is required to check repository and Windows Config updates." -ForegroundColor Red
+        return
+    }
     # Repos are independent, so the fetches run in parallel, then results are
     # re-sorted into repo-list order so the report prints exactly as the serial
     # loop did. ForEach-Object -Parallel cannot take a function as a $using:
@@ -938,10 +1051,9 @@ function _UpfCompute
     $profiles = @(Get-ChildItem $profilesPath -Directory -ErrorAction SilentlyContinue)
     if ($profiles.Count -eq 0) { return @{ Status = 'none' } }
 
-    # One fetch serves both the content and its hash - _GetBetterfoxHash
-    # would download and process the same user.js a second time.
-    $content = _GetBetterfoxUserJs
-    $newHash = _GetSha256 $content
+    $fox = _GetBetterfoxUserJs
+    $content = $fox.Content
+    $newHash = $fox.Hash
 
     $results = [System.Collections.Generic.List[pscustomobject]]::new()
     $current = 0
@@ -962,7 +1074,7 @@ function _UpfCompute
         }
         $results.Add([pscustomobject]@{ Name = $prof.Name; Outcome = $outcome })
     }
-    return @{ Status = 'ok'; Results = @($results); Current = $current }
+    return @{ Status = 'ok'; Results = @($results); Current = $current; Offline = $fox.Offline }
 }
 
 function upf
@@ -974,6 +1086,7 @@ function upf
     if ($r.Status -eq 'none')
     { Write-Host "No Firefox profiles found" -ForegroundColor Yellow; return }
 
+    if ($r.Offline) { Write-Host "Betterfox unavailable. Using cached settings." -ForegroundColor Yellow }
     $failed = 0
     foreach ($res in @($r.Results))
     {
@@ -983,14 +1096,17 @@ function upf
         { Write-Host "Failed profile: $($res.Name)" -ForegroundColor Red; $failed++ }
     }
 
-    if ($r.Current -gt 0)
-    { Write-Host "$($r.Current) profile(s) already up to date" -ForegroundColor Green }
+    if ($r.Current -gt 0) {
+        if ($r.Offline) { Write-Host "$($r.Current) profile(s) match the cache" -ForegroundColor Yellow }
+        else { Write-Host "$($r.Current) profile(s) already up to date" -ForegroundColor Green }
+    }
 
     if ($failed) { throw "$failed profile(s) could not be updated" }
 }
 
 function upfont
 {
+    _RequireApplication gsudo
     Write-Host "`n>Martian Mono Nerd Font Update" -ForegroundColor Blue
     gsudo {
         param($configPath)
@@ -1020,6 +1136,7 @@ function upfont
 # background job returns it so the caller can print with full colors.
 function _UpcCompute
 {
+    _RequireApplication git
     $output = git -C $ConfigPath pull --rebase --autostash 2>&1
     return @{ Ok = ($LASTEXITCODE -eq 0); Output = @($output | ForEach-Object { "$_" }) }
 }
@@ -1041,6 +1158,7 @@ function upc
 # job returns them so the caller can print with full colors.
 function _UrepCompute
 {
+    _RequireApplication git
     $repos    = @(Get-RepoList | ForEach-Object { Get-RepoEntry $_ })
     $orderIds = @{}
     for ($i = 0; $i -lt $repos.Count; $i++) { $orderIds[$repos[$i].Name] = $i }
@@ -1099,7 +1217,10 @@ function uprep
     if (-not $anyUpdated) { Write-Host "Up to date" -ForegroundColor Green }
 }
 
-function topgrade {gsudo topgrade $args }
+function topgrade {
+    _RequireApplication gsudo,topgrade
+    gsudo topgrade $args
+}
 
 # ==============================================================================
 # 9. INTERACTIVE TOOLS (FZF)
@@ -1115,6 +1236,7 @@ function ff
 
     # ForEach-Object avoids the raw OS pipe that throws "pipe is being closed"
     # when fzf exits before fd finishes (PowerShell/PowerShell#20827).
+    _RequireApplication fd,fzf
     $selection = fd . $search --hidden --color never --exclude "Windows" |
         ForEach-Object { $_ } |
         fzf --no-multi --layout=reverse --header "Searching: $search"
@@ -1125,24 +1247,48 @@ function ff
     Write-Host "Copied path to clipboard" -ForegroundColor Green
 }
 
-Set-PSReadLineKeyHandler -Key "Ctrl+h" -ScriptBlock {
-    $historyFile = (Get-PSReadLineOption).HistorySavePath
-    if (-not (Test-Path $historyFile)) { return }
-
-    $history = [System.Collections.Generic.List[string]]((Get-Content $historyFile))
-    $history.Reverse()
-
-    $uniqueHistory = [System.Collections.Generic.HashSet[string]]::new()
-    $deduplicated = foreach ($cmd in $history) {
-        if ($uniqueHistory.Add($cmd)) { $cmd }
+function _GetHistoryCommands([string]$Path)
+{
+    # PSReadLine escapes each embedded newline with a trailing backtick.
+    # Read the shared file so the picker also includes other sessions.
+    $history = [Collections.Generic.List[string]]::new()
+    $entry = [Text.StringBuilder]::new()
+    foreach ($line in (Get-Content -LiteralPath $Path -ErrorAction Stop)) {
+        if ($line.EndsWith('`')) {
+            $null = $entry.Append($line, 0, $line.Length - 1).Append("`n")
+            continue
+        }
+        $history.Add($entry.Append($line).ToString())
+        $null = $entry.Clear()
     }
+    $seen = [Collections.Generic.HashSet[string]]::new()
+    for ($i = $history.Count - 1; $i -ge 0; $i--) {
+        if ($history[$i] -and $seen.Add($history[$i])) { $history[$i] }
+    }
+}
 
-    $selected = $deduplicated | fzf --no-multi --reverse --height 40%
+function _SelectHistoryCommand([string]$Path)
+{
+    $history = @(_GetHistoryCommands $Path)
+    if (-not $history.Count) { return }
+    # Display one row per command, then restore the original text by index.
+    $rows = for ($i = 0; $i -lt $history.Count; $i++) {
+        "$i`t$($history[$i] -replace '\n', ' ↵ ')"
+    }
+    $selected = $rows | fzf --no-multi --reverse --height 40% --delimiter="`t" --with-nth=2..
+    if ($selected -match '^(\d+)\t') { $history[[int]$Matches[1]] }
+}
 
-    if ($null -eq $selected) { return }
-
-    [Microsoft.PowerShell.PSConsoleReadLine]::DeleteLine()
-    [Microsoft.PowerShell.PSConsoleReadLine]::Insert($selected.Trim())
+if (Get-Command Set-PSReadLineKeyHandler -ErrorAction Ignore) {
+    Set-PSReadLineKeyHandler -Key "Ctrl+h" -ScriptBlock {
+        $historyFile = (Get-PSReadLineOption).HistorySavePath
+        if (-not (Test-Path -LiteralPath $historyFile)) { return }
+        _RequireApplication fzf
+        $selected = _SelectHistoryCommand $historyFile
+        if ($null -eq $selected) { return }
+        [Microsoft.PowerShell.PSConsoleReadLine]::DeleteLine()
+        [Microsoft.PowerShell.PSConsoleReadLine]::Insert($selected)
+    }
 }
 
 # ==============================================================================
@@ -1170,6 +1316,7 @@ function gitget
 
 function keepawake
 {
+    . "$ConfigPath\helpers\keep-awake.ps1"
     Write-Host "Keeping screen awake. Press Ctrl+C to cancel..." -ForegroundColor Gray
     try
     {

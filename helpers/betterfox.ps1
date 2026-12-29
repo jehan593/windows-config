@@ -22,26 +22,30 @@ function _GetBetterfoxUserJs
     $etagCache     = Join-Path $cacheDir "betterfox_etag.txt"
 
     $headers = @{}
-    if (Test-Path $etagCache) { $headers['If-None-Match'] = (Get-Content $etagCache -Raw).Trim() }
+    if ((Test-Path $etagCache) -and (Test-Path $bodyCache)) {
+        $headers['If-None-Match'] = (Get-Content $etagCache -Raw).Trim()
+    }
 
-    $raw = $null
-    try
-    {
+    $offline = $false
+    try {
         $response = Invoke-WebRequest -Uri $url -Headers $headers -UseBasicParsing -ErrorAction Stop
         $raw = $response.Content
+        if (-not $raw) { throw 'Empty Betterfox response' }
         $etag = $response.Headers['ETag']
         if ($etag)
         {
             $null = New-Item -ItemType Directory -Path $cacheDir -Force -ErrorAction SilentlyContinue
-            Set-Content -Path $etagCache -Value $etag -NoNewline -ErrorAction SilentlyContinue
             Set-Content -Path $bodyCache -Value $raw -Encoding UTF8 -ErrorAction SilentlyContinue
+            if ($?) { Set-Content -Path $etagCache -Value $etag -NoNewline -ErrorAction SilentlyContinue }
         }
     }
     catch
     {
-        # A 304 (unchanged) or any fetch failure serves the last known body.
-        if (Test-Path $bodyCache) { $raw = Get-Content $bodyCache -Raw }
-        else { throw }
+        # A 304 validates the stored body. Other failures leave its freshness unknown.
+        $offline = [int]$_.Exception.Response.StatusCode -ne 304
+        if (-not (Test-Path $bodyCache)) { throw }
+        $raw = Get-Content $bodyCache -Raw -ErrorAction Stop
+        if (-not $raw) { throw }
     }
 
     $lines = $raw -split "`n"
@@ -59,12 +63,6 @@ function _GetBetterfoxUserJs
     if ($overrides)
     { $content = $content.TrimEnd() + "`n`n// overrides.txt`n" + $overrides + "`n" }
 
-    return ($content -replace "`r`n", "`n").TrimEnd()
-}
-
-# Hash of the content that belongs in every profile. A profile is up to date
-# when its own user.js hashes to this - no separate marker file needed.
-function _GetBetterfoxHash
-{
-    return _GetSha256 (_GetBetterfoxUserJs)
+    $content = ($content -replace "`r`n", "`n").TrimEnd()
+    return @{ Content = $content; Hash = _GetSha256 $content; Offline = $offline }
 }

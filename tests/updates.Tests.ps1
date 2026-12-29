@@ -34,6 +34,7 @@ function AssertThrows($action, $message) {
 }
 
 $script:commands = [Collections.Generic.List[string]]::new()
+function _RequireApplication {}
 function winget {
     $script:commands.Add("winget $args")
     $script:LASTEXITCODE = $wingetCode
@@ -55,11 +56,20 @@ upp -all 6>$null
 upp 6>$null
 Assert ($commands[0] -like 'winget upgrade --all --source winget --include-unknown *') 'Wrong bulk upgrade flags'
 Assert ($commands[1] -eq 'winget upgrade --id Demo.App --exact --interactive --source winget') 'Selected upgrade lost source or ID'
-Assert (_WinGetUpgradeSucceeded 0x8A15002B) 'No applicable upgrade was treated as failure'
-Assert (_WinGetUpgradeSucceeded 3010) 'Successful upgrade needing restart treated as failure'
+Assert (_WinGetSucceeded 0x8A15002B upgrade) 'No applicable upgrade was treated as failure'
+Assert (_WinGetSucceeded 3010 upgrade) 'Successful upgrade needing restart treated as failure'
+Assert (_WinGetSucceeded 0x8A150061 install) 'Already installed treated as failure'
+Assert (!(_WinGetSucceeded 0x8A150061 uninstall)) 'Already installed treated as successful removal'
 $wingetCode = 1
 AssertThrows { upp -all } 'Failed bulk upgrade went unreported'
 AssertThrows { upp } 'Failed selected upgrade went unreported'
+foreach ($verb in 'install','uninstall') {
+    AssertThrows { _WingetAction $verb @('A','B') -Batch } "Ignored $verb batch failure"
+    AssertThrows { _WingetAction $verb @('A') } "Ignored single $verb failure"
+    $wingetCode = 3010
+    _WingetAction $verb @('A','B') -Batch 6>$null
+    $wingetCode = 1
+}
 $queryFailed = $true
 & {
     $ErrorActionPreference = 'Continue'
