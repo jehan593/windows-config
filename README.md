@@ -41,6 +41,12 @@ setup.bat
 
 Launch `setup.bat` normally so WinGet can install per-user packages before elevation. The elevated window summarizes both stages and lists failures, skips, warnings and required restarts. A package marked **Present** was detected locally. Use `cup` to check for updates. You can rerun setup after resolving failures.
 
+Setup disables Antigravity CLI self-updates, GitHub CLI telemetry and GitHub CLI update reminders for your Windows account. Reset removes these three environment variables. Sign out and back in to refresh the environment after either operation. Use `upall` to update tracked apps.
+
+To turn off [Antigravity CLI telemetry](https://antigravity.google/docs/settings/?tab=cli), run `agy`, enter `/config` and set **Enable Telemetry** to **Off**. Google stores this preference with your account. Business accounts already have it turned off.
+
+Zed installs the Nord extension on launch for the **Nord Dark** theme. Setup respects an explicit `"nord": false` under `auto_install_extensions`.
+
 Setup preserves unrelated Windows Terminal defaults and keeps the first `settings.json.bak` when changing existing settings. Files with comments that require a Terminal edit are left for manual editing. Reset clears Terminal defaults and does not restore that backup.
 
 Undo with `reset.bat`. Reset only unlinks dotfiles that point to their expected files in this checkout. Setup skips conflicting links and existing `.bak` files.

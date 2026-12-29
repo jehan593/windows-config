@@ -12,6 +12,7 @@ In reviews using this file, briefly mention relevant standing preferences as int
 
 - WinGet and GitGet may both track the same app. Either can update it first. Avoid ownership filters, exclusions or pins solely to prevent this overlap.
 - Keep Microsoft Store automatic updates and Delivery Optimization peer sharing editable. Preserve the existing setup preferences and avoid policies that lock the controls.
+- Keep Codex setup scoped to the standalone profile. The extra T3-managed profiles are temporary.
 
 ## Review priorities
 

@@ -169,7 +169,10 @@
       "values": [
         { "name": "POWERSHELL_TELEMETRY_OPTOUT", "type": "String", "value": "1" },
         { "name": "DOTNET_CLI_TELEMETRY_OPTOUT", "type": "String", "value": "1" },
-        { "name": "T3CODE_TELEMETRY_ENABLED", "type": "String", "value": "false" }
+        { "name": "T3CODE_TELEMETRY_ENABLED", "type": "String", "value": "false" },
+        { "name": "AGY_CLI_DISABLE_AUTO_UPDATE", "type": "String", "value": "true" },
+        { "name": "GH_TELEMETRY", "type": "String", "value": "false" },
+        { "name": "GH_NO_UPDATE_NOTIFIER", "type": "String", "value": "1" }
       ]
     },
     {

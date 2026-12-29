@@ -119,6 +119,7 @@ function Get-MergeTargets
                 }
                 'ui_font_size' = 13.0
                 'buffer_font_size' = 12.0
+                'auto_install_extensions' = [ordered]@{ 'nord' = $true }
                 'theme' = [ordered]@{
                     'mode' = 'system'
                     'light' = 'One Light'
@@ -144,7 +145,12 @@ function _ValueMatches($Current, $Wanted)
         }
         return $true
     }
-    return ($null -ne $Current) -and ($Current -eq $Wanted)
+    # PowerShell's -eq coerces strings, booleans and arrays. Only JSON numbers
+    # can compare across types (e.g. ConvertFrom-Json reads 13 as Int64).
+    if ([object]::Equals($Current, $Wanted)) { return $true }
+    $numbers = [int], [long], [double], [decimal], [bigint]
+    return $null -ne $Current -and $null -ne $Wanted -and
+        $Current.GetType() -in $numbers -and $Wanted.GetType() -in $numbers -and $Current -eq $Wanted
 }
 
 # Nested objects are merged key by key, so sibling keys the user set stay put.
@@ -243,16 +249,9 @@ function _LineHasJsonCode([string]$Line, [ref]$InBlockComment)
 
 # Inserts missing keys as lines into a JSONC file so comments and formatting survive.
 # Existing keys with a different value are left untouched and reported for hand editing.
-function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDictionary]$Settings)
+function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDictionary]$Settings, $Data)
 {
     $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
-    $data = $Text | ConvertFrom-Json -AsHashtable
-    if ($data -isnot [System.Collections.IDictionary])
-    {
-        $result.Error = 'invalid JSON object; edit by hand'
-        return $result
-    }
-
     $edits = [System.Collections.Generic.List[object]]::new()
     foreach ($key in $Settings.Keys)
     {
@@ -392,14 +391,26 @@ function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settin
             $text = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
             if ($text -and $text.Trim())
             {
-                if (_HasJsonComments $text)
-                {
-                    return (_SetJsoncSettings -Path $Path -Text $text -Settings $Settings)
-                }
                 $options = @{}
                 if ($PSVersionTable.PSVersion -ge [version]'7.5') { $options.DateKind = 'String' }
                 $data = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -ErrorAction Stop @options
                 if ($data -isnot [System.Collections.IDictionary]) { throw 'Expected a JSON object' }
+
+                # Zed records extension opt-outs as false. Respect them in both JSON and JSONC.
+                if ($Settings.Contains('auto_install_extensions') -and $data['auto_install_extensions'] -is [System.Collections.IDictionary])
+                {
+                    $Settings = $Settings + @{}
+                    $extensions = $Settings['auto_install_extensions'] + @{}
+                    foreach ($id in $Settings['auto_install_extensions'].Keys)
+                    {
+                        if ([object]::Equals($data['auto_install_extensions'][$id], $false)) { $extensions[$id] = $false }
+                    }
+                    $Settings['auto_install_extensions'] = $extensions
+                }
+                if (_HasJsonComments $text)
+                {
+                    return (_SetJsoncSettings -Path $Path -Text $text -Settings $Settings -Data $data)
+                }
             }
         }
 

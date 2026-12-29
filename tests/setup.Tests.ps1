@@ -117,6 +117,13 @@ Assert ($summary.Failures -eq 1 -and $summary.Issues.Count -eq 4) 'Summary mixed
 Assert ($summary.Lines[0] -like '*1 Succeeded*' -and $summary.Issues[0].Detail -match 'simulated') 'Continuation or details missing'
 
 $registry = Get-Content -LiteralPath "$root\registry\registry.json" -Raw | ConvertFrom-Json
+$environment = ($registry.HKCU | Where-Object path -eq 'Environment').values
+$cliPreferences = @{ AGY_CLI_DISABLE_AUTO_UPDATE='true'; GH_TELEMETRY='false'; GH_NO_UPDATE_NOTIFIER='1' }
+foreach ($name in $cliPreferences.Keys) {
+    $entry = @($environment | Where-Object name -eq $name)
+    Assert ($entry.Count -eq 1 -and $entry[0].type -eq 'String' -and [object]::Equals($entry[0].value, $cliPreferences[$name])) "Incorrect user preference for $name"
+    Assert ('default' -notin $entry[0].PSObject.Properties.Name) "Reset should remove $name"
+}
 $cdp = ($registry.HKCU | Where-Object path -eq 'Software\Microsoft\Windows\CurrentVersion\CDP').values
 Assert ($cdp.Count -eq 2 -and 'RomeSdkChannelUserAuthzPolicy' -in $cdp.name -and 'CdpSessionUserAuthzPolicy' -in $cdp.name) 'Incorrect cross-device sharing settings'
 Assert (!($cdp | Where-Object { $_.type -ne 'DWord' -or $_.value -ne 0 })) 'App experiences sharing must be off'

@@ -28,6 +28,34 @@ try {
     Assert (!(Set-JsonSettings $file $wanted).Changed) 'JSON changed on second pass'
     Assert ([IO.File]::ReadAllText("$file.ai-bak") -ceq $original) 'Incorrect JSON backup'
 
+    $typed = Join-Path $root 'typed.json'
+    [IO.File]::WriteAllText($typed, '{"enabled":"false","name":"nord","nested":{"size":"13","flag":0,"keep":42}}')
+    $expected = @{ enabled=$false; name='Nord'; nested=@{ size=13.0; flag=$false } }
+    $result = Set-JsonSettings $typed $expected
+    Assert ($result.Success -and $result.Changed) 'Wrong JSON types or case reported current'
+    $data = Get-Content -LiteralPath $typed -Raw | ConvertFrom-Json
+    Assert ([object]::Equals($data.enabled, $false) -and $data.name -ceq 'Nord') 'String boolean or case mismatch survived merge'
+    Assert ($data.nested.size -is [double] -and $data.nested.size -eq 13 -and [object]::Equals($data.nested.flag, $false) -and $data.nested.keep -eq 42) 'Nested type repair lost values'
+    Assert (!(_ValueMatches $true 'true') -and !(_ValueMatches 1 $true) -and !(_ValueMatches @('Nord') 'Nord')) 'Coerced unlike JSON types'
+    Assert (!(_ValueMatches @{theme=@{name='nord'}} @{theme=@{name='Nord'}})) 'Nested case mismatch ignored'
+    Assert ((_ValueMatches ([long]13) 13.0) -and (_ValueMatches 13.0 13) -and !(_ValueMatches 13.5 13)) 'Incorrect JSON number comparison'
+
+    $zed = (Get-MergeTargets | Where-Object Name -eq 'Zed').Settings
+    $zedFile = Join-Path $root 'zed.json'
+    $result = Set-JsonSettings $zedFile $zed
+    $data = Get-Content -LiteralPath $zedFile -Raw | ConvertFrom-Json
+    Assert ($result.Success -and [object]::Equals($data.auto_install_extensions.nord, $true) -and $data.theme.dark -ceq 'Nord Dark') 'Fresh Zed setup missed Nord'
+    foreach ($comment in '', '// keep this') {
+        $content = @('{', '  "auto_install_extensions": {', '    "nord": false,', '    "other": true', '  }', '}') -join "`n"
+        [IO.File]::WriteAllText($zedFile, "$comment`n$content")
+        $result = Set-JsonSettings $zedFile $zed
+        $data = Get-Content -LiteralPath $zedFile -Raw | ConvertFrom-Json
+        Assert ($result.Success -and $result.Changed -and $data.theme.dark -ceq 'Nord Dark') "Zed opt-out blocked other settings $($result.Error)"
+        Assert ([object]::Equals($data.auto_install_extensions.nord, $false) -and $data.auto_install_extensions.other) 'Zed extension preferences overwritten'
+        $result = Set-JsonSettings $zedFile $zed
+        Assert ($result.Success -and !$result.Changed -and $zed.auto_install_extensions.nord) 'Zed opt-out changed defaults or caused redundant writes'
+    }
+
     $file = Join-Path $root 'prefs.jsonc'
     [IO.File]::WriteAllLines($file, @('{','  // keep this','  "nested": {','    "keep": 42 // inline','  }','}'))
     $result = Set-JsonSettings $file $wanted
@@ -36,6 +64,12 @@ try {
     Assert ($text -match '// keep this' -and $text -match '// inline' -and ($text | ConvertFrom-Json).nested.keep -eq 42) 'JSONC lost comments or sibling'
     $result = Set-JsonSettings $file $wanted
     Assert ($result.Success -and !$result.Changed) 'JSONC changed on second pass'
+    foreach ($wrong in '"false"', '0', '[false]') {
+        $content = "{`n  // keep this`n  `"nested`": { `"enabled`": $wrong }`n}"
+        [IO.File]::WriteAllText($file, $content)
+        $result = Set-JsonSettings $file $wanted
+        Assert (!$result.Success -and $result.Error -like '*nested.enabled*' -and [IO.File]::ReadAllText($file) -ceq $content) 'JSONC type conflict silently accepted or overwritten'
+    }
 
     & {
         function Copy-Item {
