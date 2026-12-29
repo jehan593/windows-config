@@ -61,8 +61,12 @@ function Install-MartianMonoFont
         $versionFile    = "$env:LOCALAPPDATA\windows-config-files\martianmono.version"
         $fontsRegPath   = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
         $windowsFontDir = "$env:WINDIR\Fonts"
-        $latestTag = (Invoke-RestMethod -Uri "https://api.github.com/repos/ryanoasis/nerd-fonts/releases/latest" -ErrorAction Stop).tag_name
-        if (!$latestTag) { throw 'Could not resolve latest nerd-fonts release' }
+        # Follow the public release redirect without consuming GitGet's GitHub API quota.
+        $response = Invoke-WebRequest -Method Head -Uri 'https://github.com/ryanoasis/nerd-fonts/releases/latest' -ErrorAction Stop
+        if ($response.BaseResponse.RequestMessage.RequestUri.AbsoluteUri -notmatch '^https://github\.com/ryanoasis/nerd-fonts/releases/tag/(v[0-9]+(?:\.[0-9]+)*)$') {
+            throw 'Could not resolve latest nerd-fonts release'
+        }
+        $latestTag = $Matches[1]
         if ((Test-Path -LiteralPath $versionFile) -and
             ([string](Get-Content -LiteralPath $versionFile -Raw -ErrorAction Stop)).Trim() -eq $latestTag -and
             (Test-MartianMonoInstallation $windowsFontDir $fontsRegPath)) {
@@ -100,6 +104,9 @@ namespace Win32 {
             if ($expected -notin $fontFiles.Name) { throw "Missing $expected in font archive" }
         }
 
+        # Get-ItemPropertyValue throws for an absent value even with SilentlyContinue.
+        # Read the key once so a fresh install can register missing fonts.
+        $registered = Get-ItemProperty -LiteralPath $fontsRegPath -ErrorAction Stop
         foreach ($font in $fontFiles) {
             $destPath  = Join-Path $windowsFontDir $font.Name
             $stalePath = "$destPath.old"
@@ -144,7 +151,7 @@ namespace Win32 {
 
             $regName  = Get-FontRegistryName $font.Name
 
-            if ((Get-ItemPropertyValue -Path $fontsRegPath -Name $regName -ErrorAction SilentlyContinue) -ne $font.Name) {
+            if ($registered.$regName -ne $font.Name) {
                 New-ItemProperty -Path $fontsRegPath -Name $regName -Value $font.Name -PropertyType String -Force -ErrorAction Stop | Out-Null
                 $result.Registered += $font.Name
             }

@@ -231,16 +231,23 @@ try {
         $registrations = @{}
         $script:downloads = 0
         $release = 'v1'
-        function Invoke-RestMethod { @{tag_name=$release} }
-        function Invoke-WebRequest { $script:downloads++ }
+        function Invoke-WebRequest($Method) {
+            if ($Method -eq 'Head') {
+                return @{BaseResponse=@{RequestMessage=@{RequestUri=[uri]"https://github.com/ryanoasis/nerd-fonts/releases/tag/$release"}}}
+            }
+            $script:downloads++
+        }
         function Expand-Archive($Path,$DestinationPath) {
             $null = [IO.Directory]::CreateDirectory($DestinationPath)
             foreach ($file in $files) {
                 if ($file -ne $missing) { [IO.File]::WriteAllText((Join-Path $DestinationPath $file), $release) }
             }
         }
-        function Get-ItemProperty { $registrations }
-        function Get-ItemPropertyValue($Name) { $registrations[$Name] }
+        function Get-ItemProperty { [pscustomobject]$registrations }
+        function Get-ItemPropertyValue($Name) {
+            if (!$registrations.ContainsKey($Name)) { throw "Property $Name does not exist" }
+            $registrations[$Name]
+        }
         function New-ItemProperty($Name,$Value) {
             if ($registrationFailed) { throw 'registration failed' }
             $registrations[$Name] = $Value
@@ -248,8 +255,12 @@ try {
         $result = Install-MartianMonoFont -Update
         Assert ($result.Success -and $result.Installed.Count -eq 18 -and $registrations.Count -eq 18) "Initial font install failed $($result.Error)"
         Assert ((Install-MartianMonoFont -Update).UpToDate -and $script:downloads -eq 1) 'Repeat install downloaded fonts'
+        $registrations.Remove((Get-FontRegistryName $files[0]))
+        $registrations[(Get-FontRegistryName $files[1])] = 'wrong.ttf'
+        $repair = Install-MartianMonoFont -Update
+        Assert ($repair.Success -and $repair.Registered.Count -eq 2 -and !$repair.Installed.Count -and !$repair.Updated.Count) 'Missing and incorrect registrations should be repaired without copying files'
         [IO.File]::Delete((Join-Path $fontDir $files[0]))
-        Assert (!(Install-MartianMonoFont -CheckOnly).UpToDate -and $script:downloads -eq 1) 'Partial font installation reported current'
+        Assert (!(Install-MartianMonoFont -CheckOnly).UpToDate -and $script:downloads -eq 2) 'Partial font installation reported current'
         $repair = Install-MartianMonoFont -Update
         Assert ($repair.Installed.Count -eq 1 -and !$repair.Updated.Count) 'Repair should only copy the missing file'
         $release = 'v2'

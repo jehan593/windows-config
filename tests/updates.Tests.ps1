@@ -21,15 +21,17 @@ function AssertThrows($action, $message) {
 
 & {
     . "$PSScriptRoot\..\helpers\font-install.ps1"
-    function Invoke-RestMethod { @{tag_name=$tag} }
-    function Invoke-WebRequest { throw 'Check attempted to download' }
+    function Invoke-WebRequest($Method) {
+        if ($Method -ne 'Head') { throw 'Check attempted to download' }
+        @{BaseResponse=@{RequestMessage=@{RequestUri=[uri]"https://github.com/ryanoasis/nerd-fonts/releases/tag/$tag"}}}
+    }
     function Test-Path { $true }
-    function Get-Content { 'installed' }
+    function Get-Content { 'v3.5.1' }
     function Test-MartianMonoInstallation { $true }
-    $tag = 'new'
+    $tag = 'v3.5.2'
     $result = Install-MartianMonoFont -CheckOnly
     Assert ($result.Success -and !$result.UpToDate) 'Font check attempted installation'
-    $tag = 'installed'
+    $tag = 'v3.5.1'
     Assert (Install-MartianMonoFont -CheckOnly).UpToDate 'Current font not recognized'
     $tag = $null
     Assert (!(Install-MartianMonoFont -CheckOnly).Success) 'Failed font check was reported as current'

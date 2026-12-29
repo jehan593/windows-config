@@ -75,6 +75,7 @@ public static class WallpaperSlideshow
             if (flags != 0 || period != interval) return false;
 
             desktop.GetSlideshow(out items);
+            if (items == null) return false;
             items.GetCount(out uint count);
             if (count != 1) return false;
             items.GetItemAt(0, out item);
@@ -107,7 +108,14 @@ public static class WallpaperSlideshow
             Marshal.FreeCoTaskMem(pidl);
             Marshal.ReleaseComObject(desktop);
         }
-        if (!IsConfigured(folder, interval))
-            throw new InvalidOperationException("Windows did not confirm the slideshow folder, interval and order.");
+
+        // Explorer can still report the previous desktop just after SetSlideshow.
+        // Poll the readback only. Reapplying the folder restarts the slideshow.
+        for (int attempt = 0; attempt <= 20; attempt++)
+        {
+            if (attempt != 0) System.Threading.Thread.Sleep(250);
+            if (IsConfigured(folder, interval)) return;
+        }
+        throw new InvalidOperationException("Windows did not confirm the slideshow folder, interval and order within 5 seconds.");
     }
 }
