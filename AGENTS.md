@@ -1,0 +1,29 @@
+# Windows configuration reviews
+
+This is a personal Windows configuration. Judge changes by their practical benefit on the owner's machine and respect deliberate preferences. Setup intentionally sets UAC to Never Notify. Preserve that choice and omit recommendations to change it unless the owner asks to revisit it.
+
+## Review priorities
+
+1. **Do the existing tweaks still work?** Start with the local tweaks and their intended effects. Check whether each method still works on the installed Windows edition, build, and app versions. Flag obsolete, ignored, redundant, or conflicting settings. Explain which approaches to keep or replace and why. Distinguish a saved setting from a verified effect.
+2. **What useful features are missing?** Compare upstream implementations with what the project already covers. Recommend specific additions that fit the owner's workflow. Explain the benefit, trade-offs, and how to undo each change. Avoid adding complexity solely for feature parity.
+3. **What could go wrong?** Report concrete reliability and security issues separately. In full reviews, check WGM and WPM backup and cleanup failures, symlink ownership and backup preservation, GitGet download integrity, and GitGet recovery after failed backup or removal.
+
+Lead the report with tweak validity and useful omissions. State which tweaks were checked and which remain unverified.
+
+## Reference projects
+
+When asked whether this project is up to date, meets modern standards, or uses the best approach, compare the local implementation with current upstream code. For a project-wide review, check all seven references. For a focused question, inspect the relevant ones.
+
+- [ChrisTitusTech/winutil](https://github.com/ChrisTitusTech/winutil) — Windows tweaks and package management
+- [Raphire/Win11Debloat](https://github.com/Raphire/Win11Debloat) — app removal and Windows defaults
+- [ntdevlabs/tiny11builder](https://github.com/ntdevlabs/tiny11builder) — offline image servicing and component removal
+- [undergroundwires/privacy.sexy](https://github.com/undergroundwires/privacy.sexy) — privacy scripts and undo operations
+- [StellarSand/privacy-settings](https://github.com/StellarSand/privacy-settings) — privacy recommendations and settings
+- [zoicware/RemoveWindowsAI](https://github.com/zoicware/RemoveWindowsAI) — Windows AI features and removal methods
+- [memstechtips/winhance](https://github.com/memstechtips/winhance) — Windows customization and app management
+
+Read the actual scripts, configuration, or settings guidance behind each recommendation. Check current Microsoft or vendor documentation for support, deprecations, and Windows build or edition limits. Distinguish offline image changes from operations suitable for a running system.
+
+Compare effectiveness, side effects, privileges, repeat runs, and whether reset restores the user's prior state. Prefer the simplest supported approach that meets this project's goals. Explain when keeping the existing implementation is preferable.
+
+Link findings to local files and upstream source lines pinned to the reviewed commit where possible. Identify any sources or behavior you could not verify. Treat a review as read-only unless changes are requested. Do not execute upstream scripts as part of a review.

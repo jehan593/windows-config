@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+@AGENTS.md
+
 ## What this is
 
 A personal Windows configuration repo: idempotent PowerShell setup/reset scripts, dotfiles deployed via symlinks, declarative registry tweaks, and a set of PowerShell CLI tools (`wgm`, `wpm`, `regtwk`, `timer`) installed into the user's PowerShell profile. There is no build system, package.json, or test suite — this is infrastructure-as-PowerShell-script for one machine/user.
