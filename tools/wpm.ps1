@@ -224,23 +224,22 @@ function _RemoveSocks
     foreach ($entry in $selected)
     {
         $svcName  = $entry.Svc.Name
-        $confFile = "$confDir\$($svcName -replace '-wpm','').conf"
-
-        if (Test-Path $confFile)
-        {
-            if (-not (Backup-Configs -SourcePath $confFile -BackupDir $backupDir))
-            { $allOk = $false }
-        }
-
-        if (Remove-WpmService -ServiceName $svcName -UseGsudo)
-        {
-            if (Test-Path $confFile)
-            {
-                Remove-Item $confFile -Force -ErrorAction SilentlyContinue
+        $confFile = "$confDir\$($svcName -replace '-wpm$','').conf"
+        try {
+            $hasConfig = Test-Path -LiteralPath $confFile -ErrorAction Stop
+            if ($hasConfig -and -not (Backup-Configs -SourcePath $confFile -BackupDir $backupDir)) {
+                $allOk = $false
+                continue
             }
+            if (-not (Remove-WpmService -ServiceName $svcName -UseGsudo)) {
+                $allOk = $false
+                continue
+            }
+            if ($hasConfig) { Remove-Item -LiteralPath $confFile -Force -ErrorAction Stop }
+        } catch {
+            Write-Warning "Failed to remove '$svcName': $_"
+            $allOk = $false
         }
-        else
-        { $allOk = $false }
     }
 
     if ($allOk) {

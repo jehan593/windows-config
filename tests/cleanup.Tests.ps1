@@ -1,0 +1,140 @@
+# Exercise reset helpers with disposable data and simulated services only.
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\helpers\backup-wg-configs.ps1"
+. "$PSScriptRoot\..\helpers\reset-tools.ps1"
+. "$PSScriptRoot\..\helpers\wgm-helper.ps1"
+. "$PSScriptRoot\..\helpers\wpm-helper.ps1"
+. "$PSScriptRoot\..\helpers\dotfiles.ps1"
+
+$script:passed = 0
+function Assert($condition, $message) {
+    if (-not $condition) { throw $message }
+    $script:passed++
+}
+function Read-Host { $answer }
+function Get-CimInstance { $service }
+function Disconnect-WgmTunnel { $script:attempts++; return $true }
+function servy-cli {
+    $script:attempts++
+    'Simulated command output'
+    $global:LASTEXITCODE = $exitCode
+}
+
+$oldLocal = $env:LOCALAPPDATA
+$root = [IO.Directory]::CreateTempSubdirectory('cleanup-tests-').FullName
+try {
+    $env:LOCALAPPDATA = $root
+    $data = Join-Path $root 'windows-config-files'
+    $backups = Join-Path $root 'backups'
+    $blocked = Join-Path $root 'not-a-directory'
+    Set-Content -LiteralPath $blocked -Value 'x'
+    $answer = 'yes'
+    $exitCode = 0
+    $script:attempts = 0
+    $service = $null
+
+    foreach ($manager in 'wgm','wpm') {
+        $dir = Join-Path $data $manager
+        $relative = if ($manager -eq 'wgm') { 'configs\warp\wgcf-account.toml' } else { 'configs\inactive.conf' }
+        $file = Join-Path $dir $relative
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $file)) | Out-Null
+        Set-Content -LiteralPath $file -Value 'first'
+        if ($manager -eq 'wgm') {
+            Set-Content -LiteralPath "$dir\configs\warp\warp.conf" -Value 'warp'
+            $service = [pscustomobject]@{Name='WireGuardTunnel$warp'; PathName="wg /tunnelservice $dir\configs\warp\warp.conf"}
+        } else {
+            $service = [pscustomobject]@{Name='inactive-wpm'}
+        }
+        $script:attempts = 0
+        Assert (!(Remove-TunnelManager $manager $data $blocked)) "Ignored failed $manager backup"
+        Assert ($script:attempts -eq 0 -and (Test-Path -LiteralPath $file)) "$manager removed before backup"
+        Assert (!(Remove-TunnelManager $manager $data $backups)) "Ignored remaining $manager service"
+        Assert ($script:attempts -gt 0 -and (Test-Path -LiteralPath $file)) "Lost $manager data after cleanup failure"
+        $first = Get-ChildItem -LiteralPath "$backups\$manager" -Directory
+        $service = $null
+        Set-Content -LiteralPath $file -Value 'second'
+        Assert (Remove-TunnelManager $manager $data $backups) "Failed to remove inactive $manager"
+        Assert (!(Test-Path -LiteralPath $dir)) "Left $manager data behind"
+        Assert ((Get-Content -LiteralPath (Join-Path $first.FullName $relative)) -eq 'first') "Overwrote first $manager backup"
+        $last = Get-ChildItem -LiteralPath "$backups\$manager" -Directory | Where-Object Name -ne $first.Name
+        Assert ((Get-Content -LiteralPath (Join-Path $last.FullName $relative)) -eq 'second') "Missing inactive $manager backup"
+    }
+    $exitCode = 1
+    Assert (!(Remove-WpmService -ServiceName 'failed-wpm')) 'Native output masked failed uninstall'
+
+    # A stub keeps this test independent of the installed apps and user PATH.
+    $tool = Join-Path $root 'tool.ps1'
+    $gitget = Join-Path $data 'gitget'
+    $configPath = Join-Path $gitget 'config.json'
+    [IO.Directory]::CreateDirectory("$gitget\bin") | Out-Null
+    Set-Content -LiteralPath "$gitget\bin\app.exe", "$configPath.bak" -Value 'keep'
+    Set-Content -LiteralPath $configPath -Value '{"apps":{"app":{}}}'
+    Set-Content -LiteralPath $tool -Value 'Set-Content -LiteralPath $configPath -Value ''{"apps":{}}'''
+    Remove-GitGetData $tool $blocked
+    Remove-GitGetData $tool $backups -KeepWireproxy
+    Remove-GitGetData "$root\missing.ps1" $backups
+    Assert ((Get-Content -LiteralPath $configPath) -match '"app"') 'Ran GitGet despite a blocked prerequisite'
+    Set-Content -LiteralPath $tool -Value 'throw "locked"'
+    Remove-GitGetData $tool $backups
+    Set-Content -LiteralPath $tool -Value 'return'
+    Remove-GitGetData $tool $backups
+    Assert ((Test-Path -LiteralPath "$gitget\bin\app.exe") -and (Test-Path -LiteralPath $configPath)) 'Purged a failed removal'
+    Set-Content -LiteralPath $tool -Value 'Set-Content -LiteralPath $configPath -Value ''{"apps":{}}'''
+    Remove-GitGetData $tool $backups
+    Assert (!(Test-Path -LiteralPath $configPath) -and !(Test-Path -LiteralPath "$gitget\bin")) 'Successful reset left GitGet data'
+    Assert ((Get-Content -LiteralPath "$configPath.bak") -eq 'keep') 'Deleted an unrelated backup'
+
+    # Exercise real GitGet dispatch and config replacement with only temporary paths.
+    $tool = Join-Path $PSScriptRoot '..\tools\gitget.ps1'
+    $exe = Join-Path $gitget 'bin\locked.exe'
+    [IO.Directory]::CreateDirectory("$gitget\bin") | Out-Null
+    Set-Content -LiteralPath $exe -Value 'locked'
+    @{ apps = @{
+        locked = @{ install_type='portable'; bin_dir="$gitget\bin"; installed=@{path=$exe} }
+        other = @{ install_type='installer' }
+    } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath
+    $lock = [IO.File]::Open($exe, 'Open', 'Read', 'None')
+    try {
+        Remove-GitGetData $tool $backups
+        $remaining = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).apps
+        Assert ($remaining.locked -and !$remaining.other) 'Failed to persist partial removal'
+    } finally { $lock.Dispose() }
+    Remove-GitGetData $tool $backups
+    Assert (!(Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath $configPath)) 'Failed to retry GitGet reset'
+
+    $path = Join-Path $root 'profile'
+    $target = Join-Path $root 'source'
+    Set-Content -LiteralPath $target -Value 'source'
+    Set-Content -LiteralPath $path -Value 'original'
+    Set-Content -LiteralPath "$path.bak" -Value 'older'
+    Set-Symlink $path $target
+    Remove-Symlink $path $target
+    Assert ((Get-Content -LiteralPath $path) -eq 'original' -and (Get-Content -LiteralPath "$path.bak") -eq 'older') 'Overwrote a backup'
+    [IO.File]::Delete("$path.bak")
+    & {
+        function New-Item { throw 'Simulated link creation failure' }
+        Set-Symlink $path $target
+    }
+    Assert ((Get-Content -LiteralPath $path) -eq 'original' -and !(Test-Path -LiteralPath "$path.bak")) 'Link failure lost the original'
+
+    Set-Symlink $path $target
+    if ((Get-Item -LiteralPath $path).LinkType -eq 'SymbolicLink') {
+        Set-Symlink $path $target
+        Set-Symlink $path "$target-other"
+        Remove-Symlink $path "$target-other"
+        Assert (Test-DotfileLink (Get-Item -LiteralPath $path) $target) 'Changed a link belonging to another target'
+        Assert ((Get-Content -LiteralPath "$path.bak") -eq 'original') 'Repeat setup replaced the original'
+        Remove-Symlink $path $target
+        Assert ((Get-Content -LiteralPath $path) -eq 'original') 'Reset did not restore the original'
+    } else {
+        Assert ((Get-Content -LiteralPath $path) -eq 'original') 'Failed symlink creation lost the original'
+        Write-Warning 'Real link creation unavailable. Skipped successful link and unlink tests.'
+    }
+    Write-Host "Passed $script:passed cleanup assertions."
+} finally {
+    $env:LOCALAPPDATA = $oldLocal
+    if ((Split-Path -Parent $root) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and
+        (Split-Path -Leaf $root) -like 'cleanup-tests-*') {
+        Remove-Item -LiteralPath $root -Recurse -Force
+    }
+}

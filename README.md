@@ -36,6 +36,8 @@ cd windows-config
 setup.bat
 ```
 
-Undo with `reset.bat`.
+Undo with `reset.bat`. Reset only unlinks dotfiles that point to their expected files in this checkout. Setup skips conflicting links and existing `.bak` files.
+
+Reset and tunnel removal save verified copies under `Documents\windows-config-backup` in separate timestamped folders. Keep these private. They can contain WireGuard keys and WARP account credentials. If backup or service removal fails, the affected tunnel data stays in place.
 
 Both scripts self-elevate and mutate real machine state — review before running.

@@ -17,6 +17,7 @@ catch
 }
 
 . "$ConfigPath\helpers\backup-wg-configs.ps1"
+. "$ConfigPath\helpers\reset-tools.ps1"
 . "$ConfigPath\helpers\packages.ps1"
 . "$ConfigPath\helpers\font-install.ps1"
 . "$ConfigPath\helpers\wgm-helper.ps1"
@@ -49,31 +50,7 @@ Write-Host "`nStarting Reset..." -ForegroundColor Gray
 # ==============================================================================
 # 3. DOTFILES & CONFIG LINKING UNLINK
 # ==============================================================================
-function Remove-Symlink {
-    param([string]$Path)
-
-    $item = Get-Item $Path -Force -ErrorAction SilentlyContinue
-    if ($item.LinkType -ne "SymbolicLink") { Write-Host "Skipped (Not a symbolic link): $Path" -ForegroundColor Yellow; return }
-    $isOurLink = $item.Target -like "*$ConfigPath*"
-    $backupPath = "$Path.bak"
-    try {
-        Remove-Item $item.FullName -Force -ErrorAction Stop
-        Write-Host "Unlinked: $Path" -ForegroundColor Green
-    }
-    catch {
-        Write-Host "Failed to remove link: $Path. Error: $_" -ForegroundColor Red
-        return
-    }
-    if ($isOurLink -and (Test-Path $backupPath)) {
-        try {
-            Rename-Item -Path $backupPath -NewName $item.Name -Force -ErrorAction Stop
-            Write-Host "Restored original: $($item.Name)" -ForegroundColor Green
-        }
-        catch {
-            Write-Host "Failed to restore backup from $backupPath. Error: $_" -ForegroundColor Red
-        }
-    }
-}
+. "$ConfigPath\helpers\dotfiles.ps1"
 
 $HomeSourceRoot = Join-Path $ConfigPath "home"
 
@@ -81,7 +58,7 @@ Write-Host "`n> Removing Links to Home Directory..." -ForegroundColor Blue
 foreach ($item in (Get-ChildItem -Path $HomeSourceRoot -Recurse -File)) {
     $relativePath = $item.FullName.Substring($HomeSourceRoot.Length + 1)
     $destPath = Join-Path $HOME $relativePath
-    Remove-Symlink $destPath
+    Remove-Symlink -Path $destPath -Target $item.FullName
 }
 
 Write-Host "`n> Restoring Config Merges..." -ForegroundColor Blue
@@ -247,36 +224,10 @@ foreach ($entry in (Get-RepoList)) {
 # ==============================================================================
 Write-Host "`n> WireGuard Manager Rollback" -ForegroundColor Blue
 
-$wgmConfDir = "$env:LOCALAPPDATA\windows-config-files\wgm\configs"
-$wgmDir     = "$env:LOCALAPPDATA\windows-config-files\wgm"
-$wgmBackup  = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup\wgm"
-
-$wgmCleanupOk = Remove-WgmTunnelServices -ConfigsDir $wgmConfDir
-
-$wgmConfFiles = if (Test-Path $wgmConfDir) { Get-ChildItem -Path $wgmConfDir -Filter "*.conf" -File -ErrorAction SilentlyContinue } else { $null }
-if ($wgmConfFiles) {
-    Write-Host "Found configuration files. Creating backup..." -ForegroundColor Gray
-    if (Backup-Configs -SourcePath $wgmConfDir -BackupDir $wgmBackup) {
-        Write-Host "Configurations backed up safely to: Documents\windows-config-backup\wgm" -ForegroundColor Green
-    } else {
-        Write-Host "Warning: Failed to backup configs." -ForegroundColor Red
-    }
-} else {
-    Write-Host "No WireGuard profile configs to back up (Skipped)" -ForegroundColor Gray
-}
-
-if (-not $wgmCleanupOk) {
-    Write-Warning "Keeping local WGM data because service cleanup failed."
-} elseif (Test-Path $wgmDir) {
-    try {
-        Remove-Item $wgmDir -Recurse -Force -ErrorAction Stop
-        Write-Host "Removed local WGM data" -ForegroundColor Green
-    }
-    catch {
-        Write-Host "Failed to purge local WGM data: $($_.Exception.Message)" -ForegroundColor Red
-    }
-} else {
-    Write-Host "WGM directory not found (Skipped)" -ForegroundColor Gray
+$configScriptsDir = "$env:LOCALAPPDATA\windows-config-files"
+$backupRoot = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup"
+if (-not (Remove-TunnelManager -Manager wgm -DataRoot $configScriptsDir -BackupRoot $backupRoot)) {
+    Write-Warning "WGM cleanup incomplete. Keeping local data."
 }
 
 # ==============================================================================
@@ -284,57 +235,13 @@ if (-not $wgmCleanupOk) {
 # ==============================================================================
 Write-Host "`n>Wireproxy Manager Rollback" -ForegroundColor Blue
 
-$configScriptsDir = "$env:LOCALAPPDATA\windows-config-files"
-$wpmDir           = "$configScriptsDir\wpm"
-$wpmConf          = "$wpmDir\configs"
-$backupDir        = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup\wpm"
-
-$services = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*-wpm" }
-$skipWpmCleanup = $false
-
-if ($services) {
-    $ans = Read-Host "Existing WPM tunnels found. Remove tunnels and backup configs? (y/N)"
-    if ($ans.Trim().ToLower() -notin @("y", "yes")) {
-        Write-Host "Wireproxy service removal skipped by user" -ForegroundColor Yellow
-        $skipWpmCleanup = $true
-    }
-    else {
-        $wpmConfFiles = if (Test-Path $wpmConf) { Get-ChildItem -Path $wpmConf -Filter "*.conf" -File -ErrorAction SilentlyContinue } else { $null }
-        if ($wpmConfFiles) {
-            Write-Host "Backing up Wireproxy configuration files..." -ForegroundColor Gray
-            if (Backup-Configs -SourcePath $wpmConf -BackupDir $backupDir) {
-                Write-Host "WPM configurations backed up safely to: Documents\windows-config-backup\wpm" -ForegroundColor Green
-            }
-            else {
-                Write-Host "Failed to back up WPM configs" -ForegroundColor Red
-            }
-        } else {
-            Write-Host "No Wireproxy configs to back up (Skipped)" -ForegroundColor Gray
-        }
-
-        foreach ($svc in $services) {
-            if (Remove-WpmService -ServiceName $svc.Name) { Write-Host "Removed service: $($svc.Name)" -ForegroundColor Green }
-            else { Write-Host "Failed to remove service: $($svc.Name)" -ForegroundColor Red }
-        }
-    }
-}
-
-if ($skipWpmCleanup) {
-    Write-Host "Leaving WPM directory and binary in place (active service was not removed)" -ForegroundColor Yellow
+$wpmRemoved = Remove-TunnelManager -Manager wpm -DataRoot $configScriptsDir -BackupRoot $backupRoot
+if (-not $wpmRemoved) {
+    Write-Host "Leaving WPM data and Wireproxy in place." -ForegroundColor Yellow
 }
 else {
-    if (Test-Path $wpmDir) {
-        try {
-            Remove-Item $wpmDir -Recurse -Force -ErrorAction Stop
-            Write-Host "Removed WPM application directory data" -ForegroundColor Green
-        }
-        catch {
-            Write-Host "Failed to remove WPM application directory data: $($_.Exception.Message)" -ForegroundColor Red
-        }
-    }
-
     $wireproxyBinDir = "$env:LOCALAPPDATA\windows-config-files\bin"
-    # Legacy wireproxy install location (pre-gitget). Removed on every reset.
+    # Legacy wireproxy install location (pre-gitget).
     $wireproxyExe    = Join-Path $wireproxyBinDir "wireproxy.exe"
     if (Test-Path $wireproxyExe) {
         try {
@@ -366,45 +273,10 @@ else {
 }
 
 # ==============================================================================
-# 6b. GITGET CONFIG BACKUP
+# 6b. GITGET CONFIG BACKUP AND APP REMOVAL
 # ==============================================================================
-$gitgetConf = "$env:LOCALAPPDATA\windows-config-files\gitget\config.json"
-if (Test-Path $gitgetConf) {
-    $gitgetBackupDir = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup\gitget"
-    New-Item -ItemType Directory -Force -Path $gitgetBackupDir | Out-Null
-    $gitgetBackup = Join-Path $gitgetBackupDir "config.json"
-    try {
-        Copy-Item -LiteralPath $gitgetConf -Destination $gitgetBackup -Force -ErrorAction Stop
-        Write-Host "GitGet config backed up to: Documents\windows-config-backup\gitget\config.json" -ForegroundColor Green
-    }
-    catch {
-        Write-Host "Failed to back up GitGet config: $($_.Exception.Message)" -ForegroundColor Red
-    }
-}
-
-# ==============================================================================
-# 6c. GITGET-MANAGED APPS PURGE
-# ==============================================================================
-Write-Host "`n>Gitget Tools" -ForegroundColor Blue
-
-# gitget cleans up after itself: it knows which payload dirs it put on the
-# PATH and which files it owns. Reset only asks it to remove everything.
-$ans = Read-Host "Remove gitget-managed apps and their config? (y/N)"
-if ($ans.Trim().ToLower() -notin @("y", "yes")) {
-    Write-Host "gitget removal skipped by user" -ForegroundColor Yellow
-}
-else {
-    $gitgetTool = "$ConfigPath\tools\gitget.ps1"
-    if (Test-Path $gitgetTool) {
-        & $gitgetTool rm -All
-    }
-    else {
-        Write-Host "gitget tool not found - removing its data directory only" -ForegroundColor Yellow
-    }
-
-    # Remove gitget tracking config now that payloads are gone.
-    Remove-Item "$env:LOCALAPPDATA\windows-config-files\gitget" -Recurse -Force -ErrorAction SilentlyContinue
-}
+Write-Host "`n>GitGet Tools" -ForegroundColor Blue
+Remove-GitGetData -Tool "$ConfigPath\tools\gitget.ps1" -BackupRoot $backupRoot -KeepWireproxy:(-not $wpmRemoved)
 
 # ==============================================================================
 # 7. INIT CACHES CLEANUP

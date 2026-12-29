@@ -248,8 +248,14 @@ function _GetConfig {
 }
 
 function _SaveConfig($config) {
-    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-    $config | ConvertTo-Json -Depth 10 | Set-Content -Path $ConfFilePath -Encoding UTF8
+    [IO.Directory]::CreateDirectory($AppDir) | Out-Null
+    $temp = Join-Path $AppDir ([IO.Path]::GetRandomFileName())
+    try {
+        $config | ConvertTo-Json -Depth 10 -ErrorAction Stop | Set-Content -LiteralPath $temp -Encoding UTF8 -ErrorAction Stop
+        [IO.File]::Move($temp, $ConfFilePath, $true)
+    } finally {
+        if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
+    }
 }
 
 function _GetAppEntry($config, $name) {
@@ -2325,6 +2331,7 @@ function _Remove {
         if (-not $selected) { return }
     }
 
+    $failed = @()
     foreach ($name in $selected) {
         $prop = _GetAppEntry $config $name
         $purged = $false
@@ -2335,8 +2342,14 @@ function _Remove {
             # -Purge asks for its leftovers to go too.
             $managed = (_GetInstallType $prop.Value) -ne 'installer'
             if ($managed -or $Purge) {
-                _PurgeAppFiles $name $prop.Value $config
-                $purged = $true
+                try {
+                    _PurgeAppFiles $name $prop.Value $config
+                    $purged = $true
+                } catch {
+                    Write-Warning "Keeping '$name' tracked: $($_.Exception.Message)"
+                    $failed += $name
+                    continue
+                }
             }
             else {
                 Write-Host "'$name' has its own installer - uninstall it there" -ForegroundColor Yellow
@@ -2348,7 +2361,7 @@ function _Remove {
     }
     # The shared bin dir goes off the PATH when no tracked install lives there.
     $stillUsing = @($config.apps.PSObject.Properties | Where-Object {
-        _GetInstallType $_.Value -ne 'installer'
+        (_GetInstallType $_.Value) -ne 'installer'
     } | Where-Object {
         $b = $_.Value
         ($b.bin_dir -and $b.bin_dir.TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) -or
@@ -2358,6 +2371,7 @@ function _Remove {
     })
     if ($stillUsing.Count -eq 0) { _UnregisterBinDir $SharedBinDir }
     _SaveConfig $config
+    if ($failed) { throw "Removal incomplete. Retry: $($failed -join ', ')" }
 }
 
 function _PurgeAppFiles($AppName, $App, $Config) {
@@ -2365,55 +2379,37 @@ function _PurgeAppFiles($AppName, $App, $Config) {
     # dir, the whole dir. The shared bin dir holds every program's exe, so only
     # this app's exe and support files go; the dir itself stays for the rest.
     $binDir = $App.bin_dir
-    if ($binDir -and (Test-Path $binDir) -and $binDir.TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) {
-        $exePath = if ($App.installed -and $App.installed.path) { $App.installed.path } else { $null }
-        if ($exePath -and (Test-Path -LiteralPath $exePath) -and
-            ((Split-Path -Parent $exePath).TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\'))) {
-            try {
-                Remove-Item -LiteralPath $exePath -Force -ErrorAction Stop
-                Write-Host "Deleted: $(Split-Path -Leaf $exePath)" -ForegroundColor Gray
-            }
-            catch { Write-Host "Failed to delete '$exePath': $($_.Exception.Message)" -ForegroundColor Red }
+    if ($binDir -and $binDir.TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) {
+        $exePath = $App.installed.path
+        if ($exePath -and (Split-Path -Parent $exePath).TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\') -and
+            (Test-Path -LiteralPath $exePath -ErrorAction Stop)) {
+            Remove-Item -LiteralPath $exePath -Force -ErrorAction Stop
         }
-        $support = if ($App.installed -and $App.installed.PSObject.Properties['support_files'] -and $App.installed.support_files) {
-            @($App.installed.support_files)
-        } else { @() }
-        foreach ($name in $support) {
-            $usedElsewhere = $false
-            if ($Config -and $Config.apps) {
-                $usedElsewhere = @($Config.apps.PSObject.Properties | Where-Object {
-                    $_.Name -ne $AppName -and $_.Value.installed -and
-                    $_.Value.installed.PSObject.Properties['support_files'] -and
-                    $_.Value.installed.support_files -contains $name
-                }).Count -gt 0
+
+        foreach ($name in $App.installed.support_files) {
+            $usedElsewhere = $Config.apps.PSObject.Properties | Where-Object {
+                $_.Name -ne $AppName -and $_.Value.installed.support_files -contains $name
             }
             if ($usedElsewhere) { continue }
             $file = Join-Path $SharedBinDir $name
-            if ([System.IO.File]::Exists($file)) {
-                try {
-                    Remove-Item -LiteralPath $file -Force -ErrorAction Stop
-                    Write-Host "Deleted: $name" -ForegroundColor Gray
-                }
-                catch { Write-Host "Failed to delete '$file': $($_.Exception.Message)" -ForegroundColor Red }
+            if (Test-Path -LiteralPath $file -ErrorAction Stop) {
+                Remove-Item -LiteralPath $file -Force -ErrorAction Stop
             }
         }
-        $shimPath = if ($App.installed -and $App.installed.PSObject.Properties['shim']) { $App.installed.shim } else { $null }
-        if ($shimPath -and [System.IO.File]::Exists($shimPath)) {
-            try {
-                Remove-Item -LiteralPath $shimPath -Force -ErrorAction Stop
-                Write-Host "Deleted: $(Split-Path -Leaf $shimPath)" -ForegroundColor Gray
-            }
-            catch { Write-Host "Failed to delete '$shimPath': $($_.Exception.Message)" -ForegroundColor Red }
+        $shimPath = $App.installed.shim
+        if ($shimPath -and (Test-Path -LiteralPath $shimPath -ErrorAction Stop)) {
+            Remove-Item -LiteralPath $shimPath -Force -ErrorAction Stop
         }
-        if ($exePath -and $exePath.StartsWith($AppsDir, [System.StringComparison]::OrdinalIgnoreCase) -and (Test-Path (Split-Path -Parent $exePath))) {
-            try { Remove-Item -LiteralPath (Split-Path -Parent $exePath) -Recurse -Force -ErrorAction Stop; Write-Host "Deleted payload: $AppName" -ForegroundColor Gray }
-            catch { Write-Host "Failed to delete payload '$exePath': $($_.Exception.Message)" -ForegroundColor Red }
+        # Shims can point into a nested directory, even if bin has already gone.
+        $payload = Join-Path $AppsDir $AppName
+        if ($exePath -and $exePath.StartsWith("$payload\", [StringComparison]::OrdinalIgnoreCase) -and
+            (Test-Path -LiteralPath $payload -ErrorAction Stop)) {
+            Remove-Item -LiteralPath $payload -Recurse -Force -ErrorAction Stop
         }
         $binDir = $null   # the shared dir itself is not unregistered here
     }
-    elseif ($binDir -and (Test-Path $binDir)) {
-        try { Remove-Item $binDir -Recurse -Force -ErrorAction Stop; Write-Host "Deleted payload: $(Split-Path -Leaf $binDir)" -ForegroundColor Gray }
-        catch { Write-Host "Failed to delete payload '$binDir': $($_.Exception.Message)" -ForegroundColor Red }
+    elseif ($binDir -and (Test-Path -LiteralPath $binDir -ErrorAction Stop)) {
+        Remove-Item -LiteralPath $binDir -Recurse -Force -ErrorAction Stop
     }
     # The PATH entry points at the dir the program actually lives in, which is
     # the payload dir unless the payload nests it in a subfolder.
@@ -2422,9 +2418,8 @@ function _PurgeAppFiles($AppName, $App, $Config) {
     foreach ($dir in @($registeredDir, $binDir)) {
         if ($dir -and $dir.TrimEnd('\') -ine $SharedBinDir.TrimEnd('\')) { _UnregisterBinDir $dir }
     }
-    if ($App.install_dir -and (Test-Path $App.install_dir)) {
-        try { Remove-Item $App.install_dir -Recurse -Force -ErrorAction Stop; Write-Host "Deleted downloads: $(Split-Path -Leaf $App.install_dir)" -ForegroundColor Gray }
-        catch { Write-Host "Failed to delete downloads '$($App.install_dir)': $($_.Exception.Message)" -ForegroundColor Red }
+    if ($App.install_dir -and (Test-Path -LiteralPath $App.install_dir -ErrorAction Stop)) {
+        Remove-Item -LiteralPath $App.install_dir -Recurse -Force -ErrorAction Stop
     }
 }
 

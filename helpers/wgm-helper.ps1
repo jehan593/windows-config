@@ -46,7 +46,8 @@ function Remove-WgmTunnelServices {
             if ($name -eq 'warp') { $expected = Join-Path $ConfigsDir 'warp\warp.conf' }
             if ($config -ne $expected) { continue }
 
-            if (-not (Disconnect-WgmTunnel -TunnelName $name -UseGsudo:$UseGsudo)) {
+            if (-not (Disconnect-WgmTunnel -TunnelName $name -UseGsudo:$UseGsudo) -or
+                (Get-CimInstance Win32_Service -Filter "Name LIKE 'WireGuardTunnel$%'" -ErrorAction Stop | Where-Object Name -eq $service.Name)) {
                 throw "Failed to uninstall WireGuard tunnel '$name'."
             }
         }

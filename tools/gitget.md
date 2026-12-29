@@ -110,8 +110,13 @@ when no tracked install lives in it anymore. An app that was installed by a setu
 program keeps its files - uninstall it with the program itself - and `-Purge`
 additionally deletes the leftovers of that installation.
 
-`gitget rm -All` is what `reset` uses, so the tool stays the only thing that
-knows where its payloads live.
+If removal fails, GitGet keeps the affected app tracked and saves successful
+removals. Close any locked programs and rerun `gitget rm -All` to retry.
+
+`reset` backs up and verifies `config.json` under
+`Documents\windows-config-backup\gitget\<timestamp-id>` before running
+`gitget rm -All`. It keeps the config if removal fails or any apps remain
+tracked. Keeping WPM also skips GitGet removal so Wireproxy stays available.
 
 ## Configure an unusual app without editing the script
 

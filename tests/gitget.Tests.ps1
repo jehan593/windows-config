@@ -747,6 +747,37 @@ Assert ($null -eq $script:config.apps.PSObject.Properties['setupapp']) 'rm -All 
 Assert (-not (Test-Path -LiteralPath $purgeBin)) 'rm -All left the payload directory behind'
 Assert ($script:saves -eq 1) 'rm -All did not persist the config'
 Assert ($script:unregistered -contains (Join-Path $purgeBin 'bin')) 'rm -All did not drop the directory of the program from the PATH'
+
+# A locked exe must survive rm -All in tracking. Independent removals still stick.
+& {
+    $SharedBinDir = Join-Path $purgeRoot 'bin'
+    $AppsDir = Join-Path $purgeRoot 'apps'
+    $exe = Join-Path $SharedBinDir 'locked.exe'
+    $other = Join-Path $SharedBinDir 'other.exe'
+    $support = Join-Path $SharedBinDir 'common.dll'
+    [IO.Directory]::CreateDirectory($SharedBinDir) | Out-Null
+    Set-Content -LiteralPath $exe, $other, $support -Value 'payload'
+    $script:config = [pscustomobject]@{ apps = [pscustomobject]@{
+        locked = [pscustomobject]@{ install_type='portable'; bin_dir=$SharedBinDir
+            installed = [pscustomobject]@{ path=$exe; support_files=@('common.dll') } }
+        other = [pscustomobject]@{ install_type='portable'; bin_dir=$SharedBinDir
+            installed = [pscustomobject]@{ path=$other; support_files=@('common.dll') } }
+    } }
+    $script:saves = 0
+    $script:unregistered = @()
+    $lock = [IO.File]::Open($exe, 'Open', 'Read', 'None')
+    try {
+        AssertThrows { _Remove } 'rm -All silently ignored a locked executable'
+        Assert ($script:config.apps.locked -and !$script:config.apps.other) 'rm lost or retained the wrong entries'
+        Assert ($script:saves -eq 1 -and !(Test-Path -LiteralPath $other)) 'Successful removal was not saved'
+        Assert ($script:unregistered -notcontains $SharedBinDir) 'Shared PATH entry lost on failure'
+        Assert (Test-Path -LiteralPath $support) 'Failed app lost shared support files'
+    } finally { $lock.Dispose() }
+    _Remove
+    Assert (!$script:config.apps.locked -and !(Test-Path -LiteralPath $exe)) 'Retry did not remove the unlocked app'
+    Assert (!(Test-Path -LiteralPath $support)) 'Retry left unused support files'
+    Assert ($script:unregistered -contains $SharedBinDir) 'Retry left the unused shared PATH entry'
+}
 $All = $false
 
 $Target = $null

@@ -229,32 +229,7 @@ catch
 # 4. DOTFILES & CONFIG LINKING
 # ==============================================================================
 
-function Set-Symlink {
-    param([string]$Path, [string]$Target)
-
-    try {
-        $parent = Split-Path $Path
-        if ($parent) {
-            New-Item -ItemType Directory -Path $parent -Force | Out-Null
-        }
-
-        if (Test-Path $Path -PathType Any) {
-            $existing = Get-Item $Path -Force
-            if ($existing.LinkType -eq "SymbolicLink" -and $existing.Target -eq $Target) { 
-                Write-Host "Already linked: $Path" -ForegroundColor Green
-                return 
-            }
-            
-            Remove-Item -Path "$Path.bak" -Recurse -Force -ErrorAction SilentlyContinue
-            Rename-Item -Path $Path -NewName "$Path.bak" -Force -ErrorAction Stop
-        }
-        New-Item -ItemType SymbolicLink -Path $Path -Value $Target -Force -ErrorAction Stop | Out-Null
-        Write-Host "Linked: $Path -> $Target" -ForegroundColor Green
-    }
-    catch {
-        Write-Host "Failed to set symlink at '$Path'. Error: $($_.Exception.Message)" -ForegroundColor Red
-    }
-}
+. "$ConfigPath\helpers\dotfiles.ps1"
 
 $HomeSourceRoot = Join-Path $ConfigPath "home"
 

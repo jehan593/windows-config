@@ -202,25 +202,18 @@ function _WgRemove
 
     $target = "$configsDir\$selected.conf"
     if (Test-Path -LiteralPath $target) {
+        $backupRoot = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup\wgm"
+        if (-not (Backup-Configs -SourcePath $target -BackupDir $backupRoot)) { return }
         if (-not (Remove-WgmTunnelServices -ConfigsDir $configsDir -ProfileName $selected -UseGsudo)) {
             Write-Host "Profile kept because service cleanup failed." -ForegroundColor Red
             return
         }
 
-        $userDocs = [Environment]::GetFolderPath("MyDocuments")
-        $backupRoot = Join-Path $userDocs "windows-config-backup\wgm"
-        $backupFile = Join-Path $backupRoot "$selected.conf"
-        
-        if (Backup-Configs -SourcePath $target -BackupDir $backupRoot) {
-            try {
-                Remove-Item -LiteralPath $target -Force -ErrorAction Stop
-                Write-Host "Removed profile: '$selected'." -ForegroundColor Green
-                Write-Host "Backup saved to: $backupFile" -ForegroundColor Green
-            } catch {
-                Write-Host "Failed to delete configuration file: $_" -ForegroundColor Red
-            }
-        } else {
-            Write-Host "Backup failed - nothing deleted." -ForegroundColor Red  
+        try {
+            Remove-Item -LiteralPath $target -Force -ErrorAction Stop
+            Write-Host "Removed profile: '$selected'." -ForegroundColor Green
+        } catch {
+            Write-Host "Failed to delete configuration file: $_" -ForegroundColor Red
         }
     } else {
         Write-Host "Config file not found: $target" -ForegroundColor Red
