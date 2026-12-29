@@ -13,12 +13,13 @@ My personal Windows setup — install everything, reset everything.
   - `wpm` — Wireproxy SOCKS5 tunnel manager
   - [`gitget`](tools/gitget.md) — track GitHub repos and install their Windows releases
   - `twk` — select optional tweaks with Tab, then press Enter to preview and confirm. Use `twk -r` to reset selected tweaks.
-    - Menu numbers follow list order and match in both menus. Status reflects local configuration when the menu opens. Partial means only some settings match. Action is a one-time operation.
+    - Menu numbers follow list order and match in both menus. Status reflects local configuration when the menu opens. Partial means only some settings match. The telemetry entry lists mismatched tasks, services and registry values. Action is a one-time operation.
     - Select **Repair Codex CLI command (WinGet)** to repair a missing or broken Codex CLI symlink after a WinGet update.
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile
 - **Setup preferences** — `registry/registry.json` is applied by setup and reverted by reset.
-- **Optional tweaks** — entries in `tools/twk/managed.json` are independent of setup and reset. Use `twk -r` before removing the tools if you want to undo them. Reset uses the listed defaults even if you edited the settings manually.
+- **Optional tweaks** — entries in `tools/twk/managed.json` are independent of setup and reset. Use `twk -r` before removing the tools if you want to undo them. Most resets use the listed defaults even if you edited the settings manually.
+  - **Reduce Windows suggestions and promoted apps** saves your original preferences on first apply. Reset restores only values that still match the tweak.
 - Some optional tweaks are based on [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). They preserve saved folder views and installed apps. The Offline Files, sharing, maps and storage tweak disables Internet Connection Sharing, which can break mobile hotspot. Service startup changes take full effect after a restart.
 
 ## Requirements

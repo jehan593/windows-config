@@ -21,7 +21,7 @@ function Test-MenuCommands($Verbs) {
     }
 }
 
-function Get-TwkStatus($Item, $FirewallRules) {
+function Get-TwkStatus($Item, $FirewallRules, $Details) {
     $ErrorActionPreference = 'Stop'
     try {
         $checks = switch ($Item.Id) {
@@ -63,18 +63,34 @@ function Get-TwkStatus($Item, $FirewallRules) {
                     }
                     return 'Applied'
                 }
-                if ($Item.Id -eq 'Telemetry') { Invoke-TwkScheduledTasks -Status }
+                $telemetry = $Item.Id -eq 'Telemetry'
+                if ($telemetry) {
+                    foreach ($task in (Invoke-TwkScheduledTasks -Status)) {
+                        if (!$task.Disabled -and $null -ne $Details) { $Details.Add("Enabled task: $($task.Name)") }
+                        $task.Disabled
+                    }
+                }
                 foreach ($service in $Item.Services) {
                     $live = Get-Service -Name $service.name -ErrorAction SilentlyContinue
                     if (!$live) { continue }
+                    if ($telemetry -and $null -ne $Details -and $live.StartType -ne $service.start) {
+                        $Details.Add("$($service.name) startup: $($live.StartType)")
+                    }
                     $live.StartType -eq $service.start
                     if ($service.name -eq 'DiagTrack' -and $live.StartType -eq 'Disabled') {
+                        if ($null -ne $Details -and $live.Status -ne 'Stopped') { $Details.Add("DiagTrack: $($live.Status)") }
                         $live.Status -eq 'Stopped'
                     }
                 }
                 foreach ($group in $Item.Keys) {
                     $key = if (Test-Path -LiteralPath $group.path) { Get-Item -LiteralPath $group.path }
-                    foreach ($entry in $group.values) { Test-TwkValue $key $entry }
+                    foreach ($entry in $group.values) {
+                        $matchesValue = Test-TwkValue $key $entry
+                        if ($telemetry -and !$matchesValue -and $null -ne $Details) {
+                            $Details.Add("Expected $($group.path)\$($entry.name) = $($entry.value)")
+                        }
+                        $matchesValue
+                    }
                 }
             }
         }
@@ -90,7 +106,11 @@ function Get-TwkMenuRows($Items) {
         $rules = @((New-Object -ComObject HNetCfg.FwPolicy2).Rules | Where-Object Grouping -like 'twk-*-Loopback')
     } catch { $rules = $null }
     foreach ($item in $Items) {
-        $state = Get-TwkStatus $item $rules
-        '{0}  {1,-13}  {2}' -f $item.Number, "[$state]", $item.Name
+        $details = [System.Collections.Generic.List[string]]::new()
+        $state = Get-TwkStatus $item $rules $details
+        if ($state -ne 'Partial') { $details.Clear() }
+        $item | Add-Member -NotePropertyName StatusDetails -NotePropertyValue $details -Force
+        $suffix = if ($details.Count) { "  ($($details -join ', '))" }
+        '{0}  {1,-13}  {2}{3}' -f $item.Number, "[$state]", $item.Name, $suffix
     }
 }

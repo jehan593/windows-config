@@ -18,7 +18,8 @@ if ($Status) {
     foreach ($id in $targets) {
         try {
             $folder = $scheduler.GetFolder((Split-Path $id))
-            !$folder.GetTask((Split-Path $id -Leaf)).Enabled
+            $task = $folder.GetTask((Split-Path $id -Leaf))
+            [pscustomobject]@{ Name = $id; Disabled = !$task.Enabled }
         } catch {
             # Missing folders and tasks are normal on some Windows editions.
             if ($_.Exception.GetBaseException().HResult -notin -2147024894,-2147024893) { throw }

@@ -1,22 +1,7 @@
 [
   {
-    "id": "UpdateReboots",
-    "name": "Disable Windows Update automatic reboots",
-    "preview": ["Block automatic restarts for scheduled updates while signed in. Disable update wake-ups."],
-    "resetPreview": "Remove the Windows Update restart and wake-up policies.",
-    "keys": [
-      {
-        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
-        "values": [
-          { "name": "NoAutoRebootWithLoggedOnUsers", "type": "DWord", "value": 1 },
-          { "name": "AUPowerManagement", "type": "DWord", "value": 0 }
-        ]
-      }
-    ]
-  },
-  {
     "id": "Telemetry",
-    "name": "Disable Windows telemetry and feedback",
+    "name": "Reduce Windows telemetry and feedback",
     "preview": [
       "Stop and disable DiagTrack. Disable Windows Error Reporting at startup.",
       "Limit diagnostic data to Required, turn off typing data collection and suppress feedback prompts.",
@@ -419,9 +404,6 @@
         "values": [
           { "name": "Highlights", "type": "DWord", "value": 0 },
           { "name": "Locked", "type": "DWord", "value": 1 },
-          { "name": "Pocket", "type": "DWord", "value": 0 },
-          { "name": "Snippets", "type": "DWord", "value": 0 },
-          { "name": "SponsoredPocket", "type": "DWord", "value": 0 },
           { "name": "SponsoredStories", "type": "DWord", "value": 0 },
           { "name": "SponsoredTopSites", "type": "DWord", "value": 0 },
           { "name": "Stories", "type": "DWord", "value": 0 },
@@ -525,14 +507,40 @@
   },
   {
     "id": "ConsumerFeatures",
-    "name": "Disable Windows consumer features",
-    "preview": ["Block Microsoft consumer suggestions and promoted app installs on supported editions."],
-    "resetPreview": "Remove the consumer features policy.",
+    "name": "Reduce Windows suggestions and promoted apps",
+    "preview": [
+      "Turn off welcome and setup prompts, tips, Start recommendations and account notifications in Start and Settings.",
+      "Discourage silent suggested app installs. Keep installed apps and leave preferences editable."
+    ],
+    "resetPreview": "Restore your saved suggestion preferences and keep any changes you made since applying the tweak.",
+    "backupKey": "SOFTWARE\\windows-config\\twk\\ConsumerFeatures",
     "keys": [
       {
-        "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
+        "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
         "values": [
-          { "name": "DisableWindowsConsumerFeatures", "type": "DWord", "value": 1 }
+          { "name": "SubscribedContent-310093Enabled", "type": "DWord", "value": 0 },
+          { "name": "SubscribedContent-338389Enabled", "type": "DWord", "value": 0 },
+          { "name": "SilentInstalledAppsEnabled", "type": "DWord", "value": 0 },
+          { "name": "SystemPaneSuggestionsEnabled", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "values": [
+          { "name": "Start_IrisRecommendations", "type": "DWord", "value": 0 },
+          { "name": "Start_AccountNotifications", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+        "values": [
+          { "name": "ScoobeSystemSettingEnabled", "type": "DWord", "value": 0 }
+        ]
+      },
+      {
+        "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\SystemSettings\\AccountNotifications",
+        "values": [
+          { "name": "EnableAccountNotifications", "type": "DWord", "value": 0 }
         ]
       }
     ]

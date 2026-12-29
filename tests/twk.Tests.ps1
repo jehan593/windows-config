@@ -23,7 +23,7 @@ function Start-Service($Name) { $services[$Name].Status = 'Running' }
 function Stop-Service($Name) { $services[$Name].Status = 'Stopped' }
 $tasksDisabled = $false
 function Invoke-TwkScheduledTasks([switch]$Reset, [switch]$Status) {
-    if ($Status) { return $script:tasksDisabled }
+    if ($Status) { return [pscustomobject]@{ Name = '\Microsoft\Office\Office Performance Monitor'; Disabled = $script:tasksDisabled } }
     $script:tasksDisabled = !$Reset
 }
 function powercfg.exe($option, $mode) {
@@ -37,6 +37,17 @@ try {
         if (!$item.CanReset -or !$item.Preview -or !$item.ResetPreview) { throw "Incomplete $($item.Id)" }
         if ($item.Id -eq 'SettingsHome') { continue }
         if (!$item.Keys.Count -and !$item.Services.Count) { throw "Missing values for $($item.Id)" }
+        if ($item.Id -eq 'ConsumerFeatures') {
+            if ($item.Keys.path -notlike 'HKCU:\*' -or $item.Keys.values.Count -ne 8) { throw 'Expected eight per-user preferences' }
+            if (($item.Keys.values.name | Sort-Object -Unique).Count -ne 8) { throw 'Duplicate preference backup name' }
+        }
+        if ($item.Id -eq 'FirefoxPolicies') {
+            $names = $item.Keys.values.name
+            if ('Stories' -notin $names -or 'SponsoredStories' -notin $names) {
+                throw 'Unexpected Firefox Home policies'
+            }
+        }
+        if ($item.backupKey) { $item.backupKey = "$base\$($item.Id)\backup" }
         foreach ($svc in $item.Services) {
             $services[$svc.name] = [pscustomobject]@{ StartType = $svc.default; Status = 'Running' }
         }
@@ -58,8 +69,18 @@ try {
         if ((Get-TwkStatus $item) -ne 'Applied') { throw "Apply failed $($item.Id)" }
         if ($item.Id -eq 'Telemetry') {
             $tasksDisabled = $false
-            if ((Get-TwkStatus $item) -ne 'Partial') { throw 'Missing task status' }
+            $row = Get-TwkMenuRows @($item)
+            if ($row -notmatch '\[Partial\].*Office Performance Monitor') { throw 'Missing task status' }
             $tasksDisabled = $true
+            $services.WerSvc.StartType = 'Manual'
+            $services.DiagTrack.Status = 'Running'
+            Set-ItemProperty $item.keys[0].path AllowTelemetry 3
+            $row = Get-TwkMenuRows @($item)
+            if ($row -notmatch 'WerSvc' -or $row -notmatch 'DiagTrack' -or $row -notmatch 'AllowTelemetry' -or $row -match 'Office Performance Monitor') {
+                throw 'Incorrect partial telemetry details'
+            }
+            Invoke-ManagedTweak $item
+            if ((Get-TwkMenuRows @($item)) -notmatch '\[Applied\]' -or $item.StatusDetails.Count) { throw 'Stale telemetry details' }
         }
         if ($item.Id -eq 'WindowsAI') {
             $services.WSAIFabricSvc.StartType = 'Manual'
@@ -79,6 +100,22 @@ try {
             if ($services[$svc.name].StartType -ne $svc.default) { throw "Reset failed for $($svc.name)" }
         }
         if ((Get-TwkStatus $item) -ne 'Not applied') { throw "Reset failed $($item.Id)" }
+        if ($item.Id -eq 'ConsumerFeatures') {
+            $path = $item.Keys[0].path
+            New-ItemProperty $path SilentInstalledAppsEnabled -PropertyType DWord -Value 1 | Out-Null
+            New-ItemProperty $path SystemPaneSuggestionsEnabled -PropertyType DWord -Value 0 | Out-Null
+            Invoke-ManagedTweak $item -Reset
+            if ((Get-Item $path).GetValue('SilentInstalledAppsEnabled') -ne 1) { throw 'Reset without backup' }
+            Invoke-ManagedTweak $item
+            Invoke-ManagedTweak $item
+            Set-ItemProperty $path 'SubscribedContent-310093Enabled' 1
+            Invoke-ManagedTweak $item -Reset
+            Invoke-ManagedTweak $item -Reset
+            $prefs = Get-ItemProperty $path
+            if ($prefs.SilentInstalledAppsEnabled -ne 1 -or $prefs.SystemPaneSuggestionsEnabled -ne 0 -or
+                $prefs.'SubscribedContent-310093Enabled' -ne 1 -or $null -ne $prefs.'SubscribedContent-338389Enabled' -or
+                (Test-Path "HKCU:\$($item.backupKey)")) { throw 'Preference restoration failed' }
+        }
         if ($item.Id -eq 'ChromePolicies') {
             $remaining = Get-ItemProperty $path
             if ($remaining.OtherPolicy -ne 1 -or $null -ne $remaining.AIModeSettings) { throw 'Incorrect reset scope' }
