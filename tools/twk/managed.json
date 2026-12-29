@@ -226,7 +226,12 @@
   {
     "id": "ChromePolicies",
     "name": "Apply Chrome policies",
-    "preview": ["Chrome will block Gemini, AI tools, suggestions, Shopping List and search content sharing.", "Limit usage reporting, surveys, promotions and default browser prompts.", "Set secure DNS to automatic. Install Nord and uBlock Origin Lite. Use Complete filtering and pin uBlock Origin Lite by default."],
+    "preview": [
+      "Disable Gemini, Talk to Type, Tab Compare and other Chrome AI tools.",
+      "Block suggestions, Shopping List and search content sharing.",
+      "Limit usage reporting, surveys, promotions and default browser prompts.",
+      "Set secure DNS to automatic. Install Nord and uBlock Origin Lite. Use Complete filtering and pin uBlock Origin Lite by default."
+    ],
     "resetPreview": "Remove Chrome policies for AI, suggestions, reporting, promotions, secure DNS, Nord and uBlock Origin Lite.",
     "keys": [
       {
@@ -235,6 +240,8 @@
           { "name": "AIModeSettings", "type": "DWord", "value": 1 },
           { "name": "CreateThemesSettings", "type": "DWord", "value": 2 },
           { "name": "HelpMeWriteSettings", "type": "DWord", "value": 2 },
+          { "name": "VoiceTypingSettings", "type": "DWord", "value": 2 },
+          { "name": "TabCompareSettings", "type": "DWord", "value": 2 },
           { "name": "DevToolsGenAiSettings", "type": "DWord", "value": 2 },
           { "name": "ChromeSuggestionsSettings", "type": "DWord", "value": 1 },
           { "name": "TryOnYouSettings", "type": "DWord", "value": 2 },
