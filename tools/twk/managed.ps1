@@ -38,46 +38,80 @@ function Set-TwkPreference($Key, $Entry, $Backup, [switch]$Reset) {
 
 function Set-TwkRegistry($Keys, [switch]$Reset, [string]$BackupKey) {
     foreach ($group in $Keys) {
-        $root, $path = $group.path -split '\\', 2
-        $hive = switch ($root) {
-            'HKLM:' { [Microsoft.Win32.Registry]::LocalMachine }
-            'HKCU:' { [Microsoft.Win32.Registry]::CurrentUser }
-            'Registry::HKEY_USERS' { [Microsoft.Win32.Registry]::Users }
-            default { throw "Unexpected registry hive $root" }
-        }
-        $key = if ($Reset) { $hive.OpenSubKey($path, $true) } else { $hive.CreateSubKey($path) }
-        $backup = $null
-        try {
-            if ($BackupKey) {
+        # Keep reading the original ConsumerFeatures backup format.
+        if ($BackupKey) {
+            $hive = [Microsoft.Win32.Registry]::CurrentUser
+            $path = $group.path -replace '^HKCU:\\',''
+            $key = if ($Reset) { $hive.OpenSubKey($path, $true) } else { $hive.CreateSubKey($path) }
+            $backup = $null
+            try {
                 $backup = if ($Reset) { $hive.OpenSubKey($BackupKey, $true) } else { $hive.CreateSubKey($BackupKey) }
                 if (!$backup) { continue }
-            } elseif (!$key) { continue }
-            foreach ($entry in $group.values) {
-                if ($backup) {
-                    Set-TwkPreference $key $entry $backup -Reset:$Reset
-                    continue
-                }
-                $name = if ($entry.name -eq '(Default)') { '' } else { $entry.name }
-                $raw = $entry.value
-                if ($Reset) {
-                    if ($null -eq $entry.default) {
-                        $key.DeleteValue($name, $false)
-                        continue
-                    }
-                    $raw = $entry.default
-                }
-                $type, $value = ConvertTo-RegistryTypedValue $entry.type $raw $entry.name
-                $key.SetValue($name, $value, $type)
+                foreach ($entry in $group.values) { Set-TwkPreference $key $entry $backup -Reset:$Reset }
+                $removeBackup = $Reset -and !$backup.ValueCount -and !$backup.SubKeyCount
+            } finally {
+                if ($key) { $key.Dispose() }
+                if ($backup) { $backup.Dispose() }
             }
-            $remove = $Reset -and $path -like '*\InprocServer32' -and !$key.ValueCount -and !$key.SubKeyCount
-            $removeBackup = $Reset -and $backup -and !$backup.ValueCount -and !$backup.SubKeyCount
-        } finally {
-            if ($key) { $key.Dispose() }
-            if ($backup) { $backup.Dispose() }
+            if ($removeBackup) { $hive.DeleteSubKey($BackupKey, $false) }
+            continue
         }
-        if ($remove) { $hive.DeleteSubKey($path) }
-        if ($removeBackup) { $hive.DeleteSubKey($BackupKey, $false) }
+        foreach ($entry in $group.values) {
+            $type, $value = ConvertTo-RegistryTypedValue $entry.type $entry.value $entry.name
+            $before = $null
+            if ($entry.name -eq 'HibernateEnabled') {
+                # powercfg changes the value itself. Save it before calling powercfg.
+                $before = {
+                    param($setting)
+                    $mode = if ($setting -eq 0) { 'off' } else { 'on' }
+                    powercfg.exe /hibernate $mode
+                    if ($LASTEXITCODE) { throw "powercfg failed with exit code $LASTEXITCODE" }
+                }
+            }
+            $result = Set-TrackedRegistryValue $group.path $entry.name $type $value -Area Twk -Reset:$Reset -BeforeWrite $before
+            if ($Reset -and $result -eq 'Edited') { Write-Host "Kept later change to $($entry.name)" }
+        }
     }
+}
+
+function Set-TwkService($Service, [switch]$Reset) {
+    $ErrorActionPreference = 'Stop'
+    $name = $Service.name
+    $live = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if (!$live) { return }
+    $current = if ($live.StartType -eq 'Automatic' -and $live.DelayedAutoStart) { 'AutomaticDelayedStart' } else { [string]$live.StartType }
+    $stop = $name -eq 'DiagTrack' -and $live.Status -eq 'Running'
+    if (!$Reset -and $current -eq $Service.start -and !$stop) { return }
+
+    $store = Open-PreferenceStore Services $false -Reset:$Reset
+    if (!$store) { return }
+    try {
+        $saved = $store.GetValue($name)
+        if ($Reset) {
+            if ($null -eq $saved) { return }
+            if ($saved -notmatch '^(AutomaticDelayedStart|Automatic|Manual|Disabled):(True|False|Pending)$') {
+                throw "Invalid saved service state for $name"
+            }
+            $original, $restart = $saved.Split(':')
+            if ($current -eq $Service.start) {
+                if ($restart -eq 'True') {
+                    $store.SetValue($name, "$($original):Pending")
+                    $restart = 'Pending'
+                }
+                Set-Service -Name $name -StartupType $original
+            }
+            # If starting fails after restoring the mode, a retry can still start it.
+            if ($name -eq 'DiagTrack' -and $restart -eq 'Pending' -and $live.Status -eq 'Stopped' -and
+                $original -ne 'Disabled' -and $current -in $Service.start, $original) {
+                Start-Service -Name $name
+            }
+            $store.DeleteValue($name)
+        } else {
+            if ($null -eq $saved) { $store.SetValue($name, "$($current):$stop") }
+            if ($current -ne $Service.start) { Set-Service -Name $name -StartupType $Service.start }
+            if ($stop) { Stop-Service -Name $name }
+        }
+    } finally { $store.Dispose() }
 }
 
 function Invoke-TwkScheduledTasks([switch]$Reset, [switch]$Status) {
@@ -89,20 +123,7 @@ function Invoke-ManagedTweak($Item, [switch]$Reset) {
     switch ($Item.Id) {
         'SettingsHome' { Set-SettingsHomeVisibility -Reset:$Reset }
         default {
-            if ($Item.Id -eq 'Hibernation') {
-                $mode = if ($Reset) { 'on' } else { 'off' }
-                powercfg.exe /hibernate $mode
-                if ($LASTEXITCODE) { throw "powercfg failed with exit code $LASTEXITCODE" }
-            }
-            foreach ($service in $Item.Services) {
-                if (!(Get-Service -Name $service.name -ErrorAction SilentlyContinue)) { continue }
-                $start = if ($Reset) { $service.default } else { $service.start }
-                Set-Service -Name $service.name -StartupType $start
-                if ($service.name -eq 'DiagTrack') {
-                    if ($Reset) { Start-Service -Name DiagTrack }
-                    else { Stop-Service -Name DiagTrack }
-                }
-            }
+            foreach ($service in $Item.Services) { Set-TwkService $service -Reset:$Reset }
             Set-TwkRegistry $Item.Keys -Reset:$Reset -BackupKey $Item.backupKey
             if ($Item.Id -eq 'Telemetry') { Invoke-TwkScheduledTasks -Reset:$Reset }
         }

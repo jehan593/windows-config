@@ -11,5 +11,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     exit $child.ExitCode
 }
 
-Set-ItemProperty -Path $uacKey -Name ConsentPromptBehaviorAdmin -Type DWord -Value 0
-Set-ItemProperty -Path $uacKey -Name PromptOnSecureDesktop -Type DWord -Value 0
+. "$PSScriptRoot\preference-state.ps1"
+foreach ($name in 'ConsentPromptBehaviorAdmin','PromptOnSecureDesktop') {
+    $null = Set-TrackedRegistryValue $uacKey $name DWord 0
+}

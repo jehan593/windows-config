@@ -21,8 +21,8 @@ function _Show-Preview([object[]]$Items, [switch]$IsReset)
         foreach ($line in $lines | Select-Object -Skip 1) { Write-Host "       $line" }
         foreach ($detail in $t.StatusDetails) { Write-Host "       $detail" -ForegroundColor Yellow }
     }
-    if ($IsReset -and ($Items | Where-Object { $_.Keys.Count -and !$_.backupKey })) {
-        Write-Host '  Reset also affects manual edits to these registry values.' -ForegroundColor Yellow
+    if ($IsReset -and ($Items | Where-Object { !$_.Apply })) {
+        Write-Host '  Registry and service reset keeps later edits and skips settings without a saved original.' -ForegroundColor Yellow
     }
     if (!$IsReset -and ($Items | Where-Object { Test-TwkFirewall $_ })) {
         Write-Host '  Firewall rules cover inbound and outbound traffic on all profiles. System DNS is unchanged.' -ForegroundColor Yellow

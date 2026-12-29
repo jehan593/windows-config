@@ -90,6 +90,60 @@ try {
         Assert (!$result.Success -and [IO.File]::ReadAllText($toml) -ceq '[tui]') 'TOML write despite backup failure'
     }
 
+    & {
+        $app = Join-Path $root 'app[1].json'
+        $prefs = @{ nested=@{ managed='setup'; changed=1 }; flag=$true }
+        $target = @{ Path=$app; Name='Test app'; Format='json'; Settings=$prefs }
+        $initial = '{"nested":{"managed":"original","changed":0,"other":"initial"}}'
+        [IO.File]::WriteAllText($app, $initial)
+        $null = Set-JsonSettings $app $prefs
+        Assert ((Restore-MergeFile $target) -eq 'Restored' -and [IO.File]::ReadAllText($app) -ceq $initial) 'Exact JSON restore failed'
+        Assert ((Restore-MergeFile $target) -eq 'Skipped') 'Repeated restore used a consumed backup'
+        $null = Set-JsonSettings $app $prefs
+        [IO.File]::WriteAllText($app, '{"nested":{"managed":"setup","changed":2,"other":"edited"},"flag":true,"new":[1,2]}')
+        Assert ((Restore-MergeFile $target) -eq 'Merged') 'Edited settings were not merged'
+        $data = [IO.File]::ReadAllText($app) | ConvertFrom-Json -AsHashtable
+        Assert ($data.nested.managed -eq 'original' -and !$data.Contains('flag')) 'Setup fields were not undone'
+        Assert ($data.nested.changed -eq 2 -and $data.nested.other -eq 'edited' -and $data.new.Count -eq 2) 'Subsequent settings lost'
+        $null = Set-JsonSettings $app $prefs
+        [IO.File]::WriteAllText($app, '{bad')
+        AssertThrows { Restore-MergeFile $target } 'Invalid live settings replaced'
+        Assert ([IO.File]::Exists("$app.ai-bak") -and [IO.File]::ReadAllText($app) -eq '{bad') 'Failed reset lost live settings or backup'
+        [IO.File]::Delete($app)
+        Assert ((Restore-MergeFile $target) -eq 'Edited' -and ![IO.File]::Exists($app)) 'Reset recreated a deleted file'
+
+        foreach ($format in 'toml','json') {
+            $path = Join-Path $root "commented.$format"
+            $target = @{Path=$path; Format=$format; Settings=@{flag='false'}}
+            $initial = if ($format -eq 'json') { "{`n  // keep`n  `"key`": 1`n}`n" } else { "# keep`nflag = true`n" }
+            [IO.File]::WriteAllText($path, $initial)
+            $result = if ($format -eq 'json') { Set-JsonSettings $path $target.Settings } else { Set-TomlSettings $path $target.Settings }
+            Assert ($result.Changed) "Failed to prepare $format test"
+            $applied = [IO.File]::ReadAllText($path)
+            $edited = $applied.Replace('keep','later edit')
+            [IO.File]::WriteAllText($path, $edited)
+            Assert ((Restore-MergeFile $target) -eq 'Edited' -and [IO.File]::ReadAllText($path) -ceq $edited -and [IO.File]::Exists("$path.ai-bak")) "Lost $format comment edit"
+            [IO.File]::WriteAllText($path, $applied)
+            Assert ((Restore-MergeFile $target) -eq 'Restored' -and [IO.File]::ReadAllText($path) -ceq $initial) "Exact $format restore failed"
+        }
+    }
+    & {
+        $theme = @{ Source="$root\theme.json"; Destination="$root\installed.json"; Settings="$root\t3.json"; Id='nord' }
+        function _GetT3ThemeTarget { $theme }
+        function _GetT3ThemeCommand { throw 'Unexpected T3 CLI call' }
+        [IO.File]::WriteAllText($theme.Source, 'project')
+        [IO.File]::WriteAllText($theme.Destination, 'project')
+        [IO.File]::WriteAllText("$($theme.Destination).ai-bak", 'original')
+        [IO.File]::WriteAllText("$($theme.Settings).ai-bak", '{"defaultTheme":"old","keep":1}')
+        [IO.File]::WriteAllText($theme.Settings, '{"defaultTheme":"later","keep":2}')
+        Assert ((Restore-T3Theme).Status -eq 'Edited' -and [IO.File]::Exists("$($theme.Settings).ai-bak")) 'Changed theme overwritten'
+        [IO.File]::WriteAllText($theme.Settings, '{"defaultTheme":"nord","defaultThemeSetAt":"stamp","keep":2}')
+        Assert ((Restore-T3Theme).Status -eq 'Restored') 'T3 theme restore failed'
+        $restored = [IO.File]::ReadAllText($theme.Settings) | ConvertFrom-Json
+        Assert ($restored.defaultTheme -eq 'old' -and !$restored.defaultThemeSetAt -and $restored.keep -eq 2) 'T3 settings overwritten'
+        Assert ([IO.File]::ReadAllText($theme.Destination) -eq 'original') 'Previous theme asset lost'
+    }
+
     $terminal = Join-Path $root 'terminal.json'
     $original = '{"profiles":{"defaults":{"historySize":5000,"font":{"weight":"bold"}},"list":[{"name":"mine"},{"source":"Windows.Terminal.Azure"}]},"disabledProfileSources":["custom"],"copyOnSelect":true}'
     [IO.File]::WriteAllText($terminal, $original)
@@ -113,6 +167,44 @@ try {
     $fresh = Join-Path $root 'fresh\settings.json'
     Assert ((Set-TerminalSettings $fresh) -eq 'Succeeded' -and (Set-TerminalSettings $fresh) -eq 'Current') 'Fresh Terminal setup not repeatable'
     Assert (!(Test-Path "$fresh.bak")) 'Unnecessary Terminal backup'
+
+    Assert ((Restore-TerminalFile $fresh -Settings) -eq 'Restored' -and !(Test-Path $fresh)) 'Did not remove unchanged setup-created settings'
+    Assert ((Restore-TerminalFile $fresh -Settings) -eq 'Skipped') 'Repeated Terminal reset changed state'
+    [IO.File]::WriteAllText($fresh, $original)
+    [IO.File]::WriteAllText("$fresh.bak", 'legacy backup')
+    $null = Set-TerminalSettings $fresh
+    $null = Set-TerminalSettings $fresh
+    Assert ((Restore-TerminalFile $fresh -Settings) -eq 'Restored' -and [IO.File]::ReadAllText($fresh) -ceq $original) 'Did not restore exact Terminal file'
+    Assert ([IO.File]::ReadAllText("$fresh.bak") -ceq 'legacy backup') 'Changed or consumed an unrelated backup'
+    $null = Set-TerminalSettings $fresh
+    $edited = Get-Content $fresh -Raw | ConvertFrom-Json -AsHashtable
+    $edited.profiles.defaults.font.size = 18
+    $edited.profiles.defaults.historySize = 8000
+    $edited.profiles.list += @{name='later'}
+    $edited.disabledProfileSources += 'later'
+    $edited.defaultProfile = 'custom'
+    [IO.File]::WriteAllText($fresh, ($edited | ConvertTo-Json -Depth 10))
+    Assert ((Restore-TerminalFile $fresh -Settings) -eq 'Merged') 'Failed to merge Terminal reset'
+    $restored = Get-Content $fresh -Raw | ConvertFrom-Json -AsHashtable
+    Assert ($restored.defaultProfile -eq 'custom' -and $restored.profiles.defaults.historySize -eq 8000 -and $restored.profiles.defaults.font.size -eq 18) 'Overwrote later Terminal edits'
+    Assert (!$restored.profiles.defaults.font.face -and !$restored.profiles.defaults.cursorShape -and $restored.profiles.defaults.font.weight -eq 'bold') 'Failed to undo only managed defaults'
+    Assert ($restored.profiles.list.Count -eq 3 -and $restored.profiles.list[1].source -eq 'Windows.Terminal.Azure' -and $restored.profiles.list[2].name -eq 'later') 'Lost Azure or later profile'
+    Assert (($restored.disabledProfileSources -join ',') -eq 'custom,later') 'Lost disabled profile sources on reset'
+    $null = Set-TerminalSettings $fresh
+    $working = [IO.File]::ReadAllText($fresh)
+    [IO.File]::WriteAllText($fresh, '{broken')
+    AssertThrows { Restore-TerminalFile $fresh -Settings } 'Malformed Terminal JSON overwritten'
+    Assert ((Test-Path "$fresh.windows-config.restore") -and [IO.File]::ReadAllText($fresh) -eq '{broken') 'Lost restore data after failure'
+    [IO.File]::WriteAllText($fresh, $working)
+    Assert ((Restore-TerminalFile $fresh -Settings) -eq 'Restored') 'Failed Terminal retry'
+    $fragment = Join-Path $root 'nord.json'
+    [IO.File]::WriteAllText($fragment, 'previous')
+    $null = Install-TerminalFile $fragment ([byte[]]@(1,2))
+    $null = Install-TerminalFile $fragment ([byte[]]@(3,4))
+    Assert ((Restore-TerminalFile $fragment) -eq 'Restored' -and [IO.File]::ReadAllText($fragment) -eq 'previous') 'Lost prior fragment'
+    $null = Install-TerminalFile $fragment ([byte[]]@(1,2))
+    [IO.File]::WriteAllText($fragment, 'edited')
+    Assert ((Restore-TerminalFile $fragment) -eq 'Edited' -and [IO.File]::ReadAllText($fragment) -eq 'edited') 'Lost edited fragment'
 
     $toml = Join-Path $root 'config.toml'
     $settings = (Get-MergeTargets | Where-Object Format -eq 'toml').Settings

@@ -7,10 +7,7 @@
       "Limit diagnostic data to Required, turn off typing data collection and suppress feedback prompts.",
       "Disable up to 9 scheduled tasks for usage reporting, feedback, Maps and Office performance."
     ],
-    "resetPreview": [
-      "Set DiagTrack to Automatic and start it. Set Windows Error Reporting to Manual.",
-      "Remove diagnostic data, typing and feedback overrides. Re-enable only tasks disabled by windows-config."
-    ],
+    "resetPreview": "Restore saved diagnostic preferences and service settings. Re-enable only tasks disabled by windows-config.",
     "services": [
       { "name": "DiagTrack", "start": "Disabled", "default": "Automatic" },
       { "name": "WerSvc", "start": "Disabled", "default": "Manual" }
@@ -41,7 +38,7 @@
     "id": "AppDiagnostics",
     "name": "Block App diagnostics access",
     "preview": ["Prevent Windows apps from reading diagnostic information about other apps. Lock the setting."],
-    "resetPreview": "Remove the App diagnostics restriction so users can choose access again.",
+    "resetPreview": "Restore the saved App diagnostics policy.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
@@ -55,7 +52,7 @@
     "id": "AccountInfo",
     "name": "Block Account info access",
     "preview": ["Block Windows apps from accessing account information. Lock the setting."],
-    "resetPreview": "Remove the Account info restriction so users can choose access again.",
+    "resetPreview": "Restore the saved Account info policy.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
@@ -73,7 +70,7 @@
       "Disable Image Creator, Cocreator and Generative Fill in Paint. Leave background removal and Generative Erase unchanged.",
       "Disable Windows AI Components Host at startup. Restart if running. Keep installed packages and app permissions unchanged."
     ],
-    "resetPreview": "Remove the Recall, Notepad and Paint AI policies. Set Windows AI Components Host to Manual. Deleted snapshots cannot be restored.",
+    "resetPreview": "Restore saved AI policies and service startup. Deleted snapshots cannot be recovered.",
     "services": [
       { "name": "WSAIFabricSvc", "start": "Disabled", "default": "Manual" }
     ],
@@ -104,7 +101,7 @@
     "id": "Advertising",
     "name": "Disable Windows advertising, online tips and tailored experiences",
     "preview": ["Turn off the advertising ID, online tips and personalization based on diagnostic data."],
-    "resetPreview": "Remove restrictions on advertising ID, online tips and personalized recommendations.",
+    "resetPreview": "Restore the saved advertising and recommendation preferences.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
@@ -130,7 +127,7 @@
     "id": "CloudSearch",
     "name": "Disable cloud search and search highlights",
     "preview": ["Block cloud results in Windows Search and turn off search highlights."],
-    "resetPreview": "Remove the cloud search and search highlights policies.",
+    "resetPreview": "Restore the saved cloud search and search highlights policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
@@ -145,7 +142,7 @@
     "id": "ClassicMenu",
     "name": "Restore classic Windows context menu",
     "preview": ["Show the classic right-click menu by default in Explorer."],
-    "resetPreview": "Remove the classic menu overrides and restore the standard Explorer menu.",
+    "resetPreview": "Restore the saved Explorer menu registrations.",
     "keys": [
       {
         "path": "HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
@@ -165,14 +162,14 @@
     "id": "SettingsHome",
     "name": "Hide Settings Home page",
     "preview": ["Hide the Home page in Windows Settings. Leave other pages unchanged."],
-    "resetPreview": "Show the Settings Home page again. Leave other pages unchanged.",
+    "resetPreview": "Restore the saved Settings page visibility preference.",
     "keys": []
   },
   {
     "id": "ExplorerSidebar",
     "name": "Hide Explorer Home and Gallery",
     "preview": ["Hide Home and Gallery from the Explorer sidebar."],
-    "resetPreview": "Remove the Explorer sidebar overrides for Home and Gallery.",
+    "resetPreview": "Restore the saved Home and Gallery sidebar preferences.",
     "keys": [
       {
         "path": "HKCU:\\Software\\Classes\\CLSID\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}",
@@ -192,7 +189,7 @@
     "id": "StartupDelay",
     "name": "Reduce startup app delay",
     "preview": ["Set the startup app delay to 1 ms and skip waiting for the system to become idle."],
-    "resetPreview": "Remove both startup delay overrides and let Windows control timing.",
+    "resetPreview": "Restore the saved startup timing values.",
     "keys": [
       {
         "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
@@ -207,7 +204,7 @@
     "id": "NumLock",
     "name": "Enable Num Lock at startup",
     "preview": ["Turn on Num Lock at sign-in and for the current user."],
-    "resetPreview": "Turn off Num Lock at sign-in and for the current user.",
+    "resetPreview": "Restore saved sign-in and current-user Num Lock preferences.",
     "keys": [
       {
         "path": "Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\Keyboard",
@@ -232,7 +229,7 @@
       "Limit usage reporting, surveys, promotions and default browser prompts.",
       "Set secure DNS to automatic. Install Nord and uBlock Origin Lite. Use Complete filtering and pin uBlock Origin Lite by default."
     ],
-    "resetPreview": "Remove Chrome policies for AI, suggestions, reporting, promotions, secure DNS, Nord and uBlock Origin Lite.",
+    "resetPreview": "Restore the saved Chrome policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
@@ -295,7 +292,7 @@
       "Disable Rewards, Wallet, VPN, Tor, News, Talk, Playlist, Web Discovery, Wayback Machine and Shopping List.",
       "Limit reporting, surveys, promotions and default browser prompts. Install Nord."
     ],
-    "resetPreview": "Remove Brave AI, feature, reporting, promotion and Nord theme policies.",
+    "resetPreview": "Restore the saved Brave policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\BraveSoftware\\Brave",
@@ -343,7 +340,7 @@
     "id": "FirefoxPolicies",
     "name": "Apply Firefox policies",
     "preview": ["Set Firefox to manual updates and Google search. Install uBlock Origin and Nord.", "Reset uBlock Origin trusted sites to defaults on every Firefox startup.", "Remove Bing, Perplexity, Reddit, Wikipedia and eBay from the search engine list.", "Disable telemetry, studies, prompts, network prediction, visual search and IP protection.", "Limit Firefox Home content, onboarding and sponsored suggestions."],
-    "resetPreview": "Remove Firefox policies. Stop resetting uBlock Origin trusted sites. Previously cleared exceptions cannot be recovered.",
+    "resetPreview": "Restore the saved Firefox policies. Previously cleared exceptions cannot be recovered.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
@@ -450,7 +447,7 @@
     "id": "VSCodePolicies",
     "name": "Apply VS Code policies",
     "preview": ["Set VS Code updates to manual. Disable telemetry and feedback. Extension updates stay unchanged."],
-    "resetPreview": "Remove VS Code update, telemetry and feedback policies.",
+    "resetPreview": "Restore the saved VS Code policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\VSCode",
@@ -466,7 +463,7 @@
     "id": "OfficePolicies",
     "name": "Apply Microsoft Office policies",
     "preview": ["Restrict Office diagnostics, feedback, online content analysis and connected experiences."],
-    "resetPreview": "Remove Office diagnostic, feedback and connected experience policies.",
+    "resetPreview": "Restore the saved Office policies.",
     "keys": [
       {
         "path": "HKCU:\\Software\\Policies\\Microsoft\\office\\common\\clienttelemetry",
@@ -494,7 +491,7 @@
     "id": "HoverDelay",
     "name": "Reduce menu and mouse hover delays",
     "preview": ["Set menu delay to 100 ms and mouse hover delay to 250 ms."],
-    "resetPreview": "Set both menu and mouse hover delays to 400 ms.",
+    "resetPreview": "Restore the saved menu and mouse hover delays.",
     "keys": [
       {
         "path": "HKCU:\\Control Panel\\Desktop",
@@ -514,7 +511,7 @@
     "id": "ActivityHistory",
     "name": "Disable activity history",
     "preview": ["Block publishing and uploading user activities. Turn off the activity feed."],
-    "resetPreview": "Remove the three activity history policies.",
+    "resetPreview": "Restore saved activity history policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
@@ -570,7 +567,7 @@
     "id": "FolderDiscovery",
     "name": "Disable automatic folder discovery",
     "preview": ["Use the generic Explorer template for new folders. Keep saved folder views."],
-    "resetPreview": "Remove the generic folder template override.",
+    "resetPreview": "Restore the saved folder template preference.",
     "keys": [
       {
         "path": "HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell",
@@ -584,7 +581,7 @@
     "id": "Hibernation",
     "name": "Disable hibernation",
     "preview": ["Turn off hibernation and Fast Startup. Hide Hibernate from the power menu."],
-    "resetPreview": "Enable hibernation and show Hibernate in the power menu.",
+    "resetPreview": "Restore saved hibernation and power menu preferences.",
     "keys": [
       {
         "path": "HKLM:\\System\\CurrentControlSet\\Control\\Session Manager\\Power",
@@ -603,8 +600,8 @@
   {
     "id": "Location",
     "name": "Disable location tracking",
-    "preview": ["Deny device location access, disable the location service and stop offline map updates."],
-    "resetPreview": "Allow location and map updates and set the location service to Manual.",
+    "preview": ["Deny device location access and disable the location service."],
+    "resetPreview": "Restore saved location and service preferences.",
     "services": [
       { "name": "lfsvc", "start": "Disabled", "default": "Manual" }
     ],
@@ -620,12 +617,6 @@
         "values": [
           { "name": "SensorPermissionState", "type": "DWord", "value": 0, "default": 1 }
         ]
-      },
-      {
-        "path": "HKLM:\\SYSTEM\\Maps",
-        "values": [
-          { "name": "AutoUpdateEnabled", "type": "DWord", "value": 0, "default": 1 }
-        ]
       }
     ]
   },
@@ -633,7 +624,7 @@
     "id": "DeviceApps",
     "name": "Prevent device companion apps",
     "preview": ["Prevent Windows from fetching device metadata and companion apps."],
-    "resetPreview": "Remove the device metadata download policy.",
+    "resetPreview": "Restore the saved device metadata policy.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Device Metadata",
@@ -647,7 +638,7 @@
     "id": "Services",
     "name": "Adjust Offline Files, sharing, maps and storage services",
     "preview": ["Disable Offline Files and Internet Connection Sharing. Set Maps Broker and Storage Service to Manual. This can break mobile hotspot."],
-    "resetPreview": "Set Offline Files to Manual and sharing, maps and storage to Automatic.",
+    "resetPreview": "Restore saved startup modes for Offline Files, sharing, maps and storage.",
     "services": [
       { "name": "CscService", "start": "Disabled", "default": "Manual" },
       { "name": "MapsBroker", "start": "Manual", "default": "Automatic" },
@@ -660,7 +651,7 @@
     "id": "WPBT",
     "name": "Disable Windows Platform Binary Table (WPBT)",
     "preview": ["Block firmware-provided WPBT programs at startup. Restart to apply."],
-    "resetPreview": "Remove the WPBT restriction. Restart to apply.",
+    "resetPreview": "Restore the saved WPBT preference. Restart to apply.",
     "keys": [
       {
         "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager",
@@ -674,7 +665,7 @@
     "id": "LongPaths",
     "name": "Enable long paths",
     "preview": ["Allow compatible applications to use paths longer than 260 characters."],
-    "resetPreview": "Disable long path support.",
+    "resetPreview": "Restore the saved long path preference.",
     "keys": [
       {
         "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem",
@@ -688,7 +679,7 @@
     "id": "VerboseCrashes",
     "name": "Enable verbose blue screens",
     "preview": ["Show crash parameters and hide the sad face on supported builds."],
-    "resetPreview": "Restore the default crash screen settings.",
+    "resetPreview": "Restore the saved crash screen preferences.",
     "keys": [
       {
         "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CrashControl",
@@ -703,7 +694,7 @@
     "id": "VerboseLogon",
     "name": "Enable verbose logon messages",
     "preview": ["Show detailed startup, sign-in, sign-out and shutdown messages."],
-    "resetPreview": "Turn off detailed status messages.",
+    "resetPreview": "Restore the saved logon message preference.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
@@ -717,7 +708,7 @@
     "id": "UtcClock",
     "name": "Use UTC for the hardware clock",
     "preview": ["Interpret the hardware clock as UTC for dual boot. Leave the Windows time zone unchanged."],
-    "resetPreview": "Interpret the hardware clock as local time again.",
+    "resetPreview": "Restore the saved hardware clock interpretation.",
     "keys": [
       {
         "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation",
@@ -731,7 +722,7 @@
     "id": "AppGeneration",
     "name": "Block Windows apps from using on-device text and image generation",
     "preview": ["Deny Windows apps access to on-device text and image generation by default. Per-app policies take precedence. Cloud AI is unaffected."],
-    "resetPreview": "Remove the default app restriction without changing individual app policies or privacy preferences.",
+    "resetPreview": "Restore the saved default policy for on-device generation.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",

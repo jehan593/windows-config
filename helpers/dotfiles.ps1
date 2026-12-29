@@ -47,25 +47,23 @@ function Set-Symlink {
 function Remove-Symlink {
     param([string]$Path, [string]$Target)
 
-    try {
-        $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-        if (-not (Test-DotfileLink $item $Target)) {
-            Write-Host "Skipping unmanaged path: $Path" -ForegroundColor Gray
-            return
-        }
-        $backup = Get-Item -LiteralPath "$Path.bak" -Force -ErrorAction SilentlyContinue
-        if ($backup -and ($backup.PSIsContainer -or $backup.LinkType -or
-            ($backup.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
-            Write-Warning "Leaving '$Path' in place because '$Path.bak' is not a regular file."
-            return
-        }
-        [IO.File]::Delete($Path)
-        Write-Host "Unlinked: $Path" -ForegroundColor Green
-        if ($backup) {
-            [IO.File]::Move($backup.FullName, $Path)
-            Write-Host "Restored original: $Path" -ForegroundColor Green
-        }
-    } catch {
-        Write-Warning "Failed to reset '$Path': $_"
+    $ErrorActionPreference = 'Stop'
+    try { $item = Get-Item -LiteralPath $Path -Force }
+    catch [Management.Automation.ItemNotFoundException] { return }
+    if (-not (Test-DotfileLink $item $Target)) {
+        Write-Host "Skipping unmanaged path: $Path" -ForegroundColor Gray
+        return
+    }
+    try { $backup = Get-Item -LiteralPath "$Path.bak" -Force }
+    catch [Management.Automation.ItemNotFoundException] { $backup = $null }
+    if ($backup -and ($backup.PSIsContainer -or $backup.LinkType -or
+        ($backup.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+        throw "Leaving '$Path' in place because '$Path.bak' is not a regular file."
+    }
+    [IO.File]::Delete($Path)
+    Write-Host "Unlinked: $Path" -ForegroundColor Green
+    if ($backup) {
+        [IO.File]::Move($backup.FullName, $Path)
+        Write-Host "Restored original: $Path" -ForegroundColor Green
     }
 }

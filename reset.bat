@@ -30,8 +30,7 @@ if not errorlevel 1 if !RC!==1 (
     pause >nul
 )
 
-endlocal
-goto :eof
+endlocal & exit /b %RC%
 
 :FindPwsh
 set "PWSH="

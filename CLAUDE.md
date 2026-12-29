@@ -29,7 +29,7 @@ reset.bat     # interactively undoes what setup.bat did (unlinks dotfiles, rever
 
 **`home/`**: mirrors the layout of `$HOME` exactly (e.g. `home\.config\starship.toml` → `$HOME\.config\starship.toml`). Setup walks this tree recursively and symlinks every file to the equivalent path under `$HOME`, backing up any pre-existing real file to `<path>.bak` first (restored by reset). Adding a new dotfile is just a matter of dropping it in the right place under `home/`.
 
-**`registry/registry.json`**: declarative registry state, keyed by hive (`HKLM`/`HKCU`) then key path, each entry a list of `{name, type, value, default?}`. `type` is `DWord`, `String`, or `Json` (serialized via `ConvertTo-Json -Compress`). `default` is optional and semantically important: if present, reset restores the value to it; if absent, reset deletes the value entirely (and climbs up deleting now-empty parent keys, stopping at the hive root). `(Default)` as a `name` targets the key's unnamed default value, which needs `Set-Item` instead of `New-ItemProperty` (and `reg.exe delete /ve` to actually remove on reset, since `Remove-ItemProperty` can't target it). Adding a tweak means adding a JSON entry, not writing PowerShell.
+**`registry/registry.json`** lists setup values by hive and key. `helpers/registry-value.ps1` converts DWord, QWord, Binary, String and Json values. `helpers/preference-state.ps1` saves the prior type and value or absence before writing, including unnamed `(Default)` values. Legacy `default` fields are descriptive only. Reset restores saved originals only if the current value still matches the recorded write.
 
 **`tools/*.ps1`**: standalone CLI scripts, each exposed as a PowerShell function of the same name in the profile (`wgm`, `wpm`, `regtwk`, `timer` — see profile section 10 and `regtwk` in section 6) that forwards `@args` to `& "$ConfigPath\tools\<name>.ps1"`. Each does its own `_TestDependencies` check up front and no-ops with an error list if tools are missing, rather than partially running.
 - `wgm.ps1` — WireGuard tunnel manager (fzf-picker driven). Has a built-in "warp" profile that self-generates via `wgcf` if missing; user profiles live under `%LOCALAPPDATA%\windows-config-files\wgm\configs`. Uses `wireguard /installtunnelservice` / `/uninstalltunnelservice` through `gsudo`.
@@ -44,7 +44,7 @@ reset.bat     # interactively undoes what setup.bat did (unlinks dotfiles, rever
 - Functions here are the user-facing surface: package management (`inst`/`uinst`/`upp` — fzf pickers over winget, with a 7-day-cached `Find-WinGetPackage` search cache), update orchestration (`upall` fans out to `upp`/`upf`/`ups`/`upwp`/`upc`), and everyday shell ergonomics (`trash`, `sz`, `rr`/`gsudop` for privilege-escalating the last/given command, `Ctrl+h` PSReadLine history search via fzf).
 - `upf`/`cup` deploy the betterfox `user.js` to every Firefox profile; a profile counts as current when its own file hashes to the deployed content, so no marker file is needed.
 
-**Registry data flow**: `registry/registry.json` is the only place registry tweaks are declared for `_setup.ps1`/`_reset.ps1`. `tools/regtwk.ps1` is a separate, manually-invoked catalog of one-off tweaks not part of the automatic setup/reset lifecycle.
+**Registry data flow** uses separate setup and `twk` records. Setup manages the registry manifest, Delivery Optimization, shell preferences, bootstrap settings and the machine config path. Use `twk -r` for optional registry and service preferences from `tools/twk/managed.json`.
 
 ## Conventions to follow when editing scripts
 
@@ -52,4 +52,4 @@ reset.bat     # interactively undoes what setup.bat did (unlinks dotfiles, rever
 - **Output stays terse**: one short line per event, no advisory paragraphs and no explanations of what the tool is about to do (the fzf prompt, the error text and `tools/*.md` carry that). A message that repeats the same fact in two lines is a bug.
 - `New-Item -Force` on an existing registry key wipes its values/subkeys, so code always checks `Test-Path` before creating — same for the analogous risk elsewhere.
 - Anything requiring elevation beyond the top-level self-elevated script (e.g. inside profile functions run in a normal shell) goes through `gsudo`, often via a scriptblock with `-args` rather than closures, since `gsudo` runs in a separate process.
-- Symlinked dotfiles and registry values that had a prior real value are always backed up (`.bak` file, or the `default` field) so reset can restore rather than merely delete.
+- Preserve original dotfile `.bak` files. Terminal reset uses dedicated `.windows-config.restore` files. Unknown prior settings should be left alone.

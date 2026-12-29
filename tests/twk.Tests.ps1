@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\tools\twk\tweaks.ps1"
 
 $items = Get-TwkTweaks
+if ('HKLM:\SYSTEM\Maps' -in $items.Keys.path) { throw 'Legacy offline Maps registry tweak returned' }
 if (($items.Id | Sort-Object -Unique).Count -ne $items.Count) { throw 'Duplicate tweak IDs' }
 foreach ($i in 0..($items.Count - 1)) {
     if ($items[$i].Number -ne ('{0:00}' -f ($i + 1))) { throw 'Menu numbering gap' }
@@ -15,6 +16,11 @@ foreach ($hive in 'HKLM','HKCU') {
     foreach ($key in $auto.$hive) {
         foreach ($v in $key.values) { $seen["$($hive):\$($key.path)|$($v.name)"] = 'setup' }
     }
+}
+function Open-PreferenceStore([string]$Area, [bool]$User, [switch]$Reset) {
+    $path = "$base\backup\$Area"
+    if ($Reset) { return [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($path, $true) }
+    return [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($path)
 }
 $services = @{}
 function Get-Service($Name) { $services[$Name] }
@@ -118,9 +124,36 @@ try {
         }
         if ($item.Id -eq 'ChromePolicies') {
             $remaining = Get-ItemProperty $path
-            if ($remaining.OtherPolicy -ne 1 -or $null -ne $remaining.AIModeSettings) { throw 'Incorrect reset scope' }
+            if ($remaining.OtherPolicy -ne 1 -or $remaining.AIModeSettings -ne 42) { throw 'Incorrect reset scope' }
         }
     }
+
+    # Automatic (delayed) and a stopped DiagTrack are different from the defaults.
+    $services.DiagTrack = [pscustomobject]@{ StartType = 'Automatic'; DelayedAutoStart = $true; Status = 'Stopped' }
+    $diag = @{name='DiagTrack'; start='Disabled'}
+    Set-TwkService $diag
+    Set-TwkService $diag
+    Set-TwkService $diag -Reset
+    if ($services.DiagTrack.StartType -ne 'AutomaticDelayedStart' -or $services.DiagTrack.Status -ne 'Stopped') {
+        throw 'Delayed start or stopped state lost'
+    }
+    & {
+        $services.DiagTrack = [pscustomobject]@{ StartType='Automatic'; Status='Running' }
+        Set-TwkService $diag
+        function Start-Service { throw 'temporary start failure' }
+        $failed = $false
+        try { Set-TwkService $diag -Reset } catch { $failed = $true }
+        if (!$failed) { throw 'Service start failure suppressed' }
+    }
+    Set-TwkService $diag -Reset
+    if ($services.DiagTrack.Status -ne 'Running') { throw 'Failed service reset was not retried' }
+    $services.WerSvc.StartType = 'Automatic'
+    $wer = @{name='WerSvc'; start='Disabled'}
+    Set-TwkService $wer
+    $services.WerSvc.StartType = 'Manual'
+    Set-TwkService $wer -Reset
+    Set-TwkService $wer -Reset
+    if ($services.WerSvc.StartType -ne 'Manual') { throw 'Changed service startup preference overwritten' }
 } finally {
     [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($base, $false)
 }

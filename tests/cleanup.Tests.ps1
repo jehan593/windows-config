@@ -70,19 +70,20 @@ try {
     Set-Content -LiteralPath "$gitget\bin\app.exe", "$configPath.bak" -Value 'keep'
     Set-Content -LiteralPath $configPath -Value '{"apps":{"app":{}}}'
     Set-Content -LiteralPath $tool -Value 'Set-Content -LiteralPath $configPath -Value ''{"apps":{}}'''
-    Remove-GitGetData $tool $blocked
+    Assert ($false -eq (Remove-GitGetData $tool $blocked)) 'GitGet backup failure not reported'
     Remove-GitGetData $tool $backups -KeepWireproxy
-    Remove-GitGetData "$root\missing.ps1" $backups
+    Assert ($false -eq (Remove-GitGetData "$root\missing.ps1" $backups)) 'Missing GitGet tool not reported'
     Assert ((Get-Content -LiteralPath $configPath) -match '"app"') 'Ran GitGet despite a blocked prerequisite'
     Set-Content -LiteralPath $tool -Value 'throw "locked"'
-    Remove-GitGetData $tool $backups
+    Assert ($false -eq (Remove-GitGetData $tool $backups)) 'Failed GitGet removal not reported'
     Set-Content -LiteralPath $tool -Value 'return'
-    Remove-GitGetData $tool $backups
+    Assert ($false -eq (Remove-GitGetData $tool $backups)) 'Partial GitGet removal not reported'
     Assert ((Test-Path -LiteralPath "$gitget\bin\app.exe") -and (Test-Path -LiteralPath $configPath)) 'Purged a failed removal'
     Set-Content -LiteralPath $tool -Value 'Set-Content -LiteralPath $configPath -Value ''{"apps":{}}'''
     Remove-GitGetData $tool $backups
     Assert (!(Test-Path -LiteralPath $configPath) -and !(Test-Path -LiteralPath "$gitget\bin")) 'Successful reset left GitGet data'
     Assert ((Get-Content -LiteralPath "$configPath.bak") -eq 'keep') 'Deleted an unrelated backup'
+    Assert ($null -eq (Remove-GitGetData $tool $backups)) 'Backup-only GitGet directory caused a reset failure'
 
     # Exercise real GitGet dispatch and config replacement with only temporary paths.
     $tool = Join-Path $PSScriptRoot '..\tools\gitget.ps1'
@@ -95,7 +96,7 @@ try {
     } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath
     $lock = [IO.File]::Open($exe, 'Open', 'Read', 'None')
     try {
-        Remove-GitGetData $tool $backups
+        Assert ($false -eq (Remove-GitGetData $tool $backups)) 'Real locked app was reported as removed'
         $remaining = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).apps
         Assert ($remaining.locked -and !$remaining.other) 'Failed to persist partial removal'
     } finally { $lock.Dispose() }

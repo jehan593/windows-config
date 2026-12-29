@@ -148,34 +148,16 @@ catch { Add-SetupResult Dotfiles 'Home files' Failed $_.Exception.Message }
 function Set-RegistryValues {
     param([string]$RegPath, [array]$Values)
 
-    try {
-        # Never recreate an existing registry key with -Force.
-        if (!(Test-Path -LiteralPath $RegPath -ErrorAction Stop)) {
-            New-Item -Path $RegPath -Force -ErrorAction Stop | Out-Null
-        }
-        $key = Get-Item -LiteralPath $RegPath -ErrorAction Stop
-        $names = $key.GetValueNames()
-        foreach ($entry in $Values) {
-            $label = "$RegPath\$($entry.name)"
-            try {
-                $type, $value = ConvertTo-RegistryTypedValue -Type $entry.type -RawValue $entry.value -EntryName $entry.name
-                $name = if ($entry.name -eq '(Default)') { '' } else { $entry.name }
-                if ($name -in $names -and $key.GetValueKind($name).ToString() -eq $type -and
-                    [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($key.GetValue($name), $value)) {
-                    $script:setupResults.Add((New-SetupResult Registry $label Current))
-                    continue
-                }
-                if ($name -eq '') {
-                    Set-Item -LiteralPath $RegPath -Value $value -ErrorAction Stop | Out-Null
-                } else {
-                    New-ItemProperty -LiteralPath $RegPath -Name $name -Value $value -PropertyType $type -Force -ErrorAction Stop | Out-Null
-                }
-                Add-SetupResult Registry $label Succeeded
-            }
-            catch { Add-SetupResult Registry $label Failed $_.Exception.Message }
-        }
+    foreach ($entry in $Values) {
+        $label = "$RegPath\$($entry.name)"
+        try {
+            $type, $value = ConvertTo-RegistryTypedValue $entry.type $entry.value $entry.name
+            $status = Set-TrackedRegistryValue $RegPath $entry.name $type $value
+            if ($status -eq 'Current') {
+                $script:setupResults.Add((New-SetupResult Registry $label Current))
+            } else { Add-SetupResult Registry $label $status }
+        } catch { Add-SetupResult Registry $label Failed $_.Exception.Message }
     }
-    catch { Add-SetupResult Registry $RegPath Failed $_.Exception.Message }
 }
 
 Write-Host "`n> Applying Registry Values" -ForegroundColor Blue
@@ -217,11 +199,7 @@ Invoke-SetupStep Windows 'Defender sample submission' {
 }
 
 Invoke-SetupStep Windows 'Start Settings shortcut' {
-    $startKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start'
-    $places = [byte[]](Get-ItemProperty $startKey).VisiblePlaces
-    $settingsId = ([guid]'52730886-51AA-4243-9F7B-2776584659D4').ToByteArray()
-    if ($places -and [Convert]::ToHexString($places).Contains([Convert]::ToHexString($settingsId))) { return 'Current' }
-    New-ItemProperty $startKey -Name VisiblePlaces -PropertyType Binary -Value ([byte[]]($places + $settingsId)) -Force | Out-Null
+    Set-StartSettingsShortcut
 }
 
 Invoke-SetupStep Windows 'Edge shortcuts' {
@@ -233,14 +211,7 @@ Invoke-SetupStep Windows 'Edge shortcuts' {
 }
 
 Invoke-SetupStep Windows 'Notification icons' {
-    Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' |
-        Where-Object {
-            $exe = $_.GetValue('ExecutablePath')
-            $_.GetValue('IsPromoted') -ne 1 -and (
-                $exe -like '*\SecurityHealthSystray.exe' -or
-                ($exe -like '*\explorer.exe' -and ($_.GetValue('IconGuid') -eq '{7820AE78-23E3-4229-82C1-E41CB67D5B9C}' -or $_.GetValue('UID') -eq 1124)))
-        } |
-        ForEach-Object { Set-ItemProperty -LiteralPath $_.PSPath -Name IsPromoted -Type DWord -Value 1 }
+    Set-NotificationIconPreferences
 }
 
 Invoke-SetupStep Windows 'Taskbar pins' {
@@ -279,11 +250,7 @@ else {
 Invoke-SetupStep Terminal 'Nord theme fragment' {
     $nordJson = Join-Path $ConfigPath 'data\Windows-Terminal\nord.json'
     $fragment = "$env:LOCALAPPDATA\Microsoft\Windows Terminal\Fragments\nord\nord.json"
-    if ((Test-Path -LiteralPath $fragment) -and (Get-FileHash -LiteralPath $fragment).Hash -eq (Get-FileHash -LiteralPath $nordJson).Hash) {
-        return 'Current'
-    }
-    $null = [IO.Directory]::CreateDirectory((Split-Path $fragment))
-    Copy-Item -LiteralPath $nordJson -Destination $fragment -Force
+    Install-TerminalFile $fragment ([IO.File]::ReadAllBytes($nordJson))
 }
 
 Write-Host "`n> Cloning Repos" -ForegroundColor Blue
@@ -336,8 +303,7 @@ Invoke-SetupStep Terminal 'Windows Terminal settings' {
 
 Invoke-SetupStep Windows 'WINDOWS_CONFIG_PATH' {
     $env:WINDOWS_CONFIG_PATH = $ConfigPath
-    if ([Environment]::GetEnvironmentVariable('WINDOWS_CONFIG_PATH', 'Machine') -eq $ConfigPath) { return 'Current' }
-    [Environment]::SetEnvironmentVariable('WINDOWS_CONFIG_PATH', $ConfigPath, 'Machine')
+    Set-TrackedRegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' WINDOWS_CONFIG_PATH String $ConfigPath
 }
 
 Invoke-SetupStep Windows 'CurrentUser execution policy' {

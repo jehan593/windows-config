@@ -3,7 +3,7 @@
 # ==============================================================================
 # Silent - merges only the keys listed in Get-MergeTargets into an existing
 # config file, so the rest of the file (machine-local state, sibling keys) is
-# kept. The original is saved to <file>.ai-bak once and restored by Restore-Settings.
+# kept. Reset compares the original .ai-bak with the changes setup would make.
 # A file that did not exist before setup is left in place on restore.
 # Key names and values were checked against the official docs/schemas.
 
@@ -168,6 +168,34 @@ function _MergeValue($Current, $Wanted)
     return $Wanted
 }
 
+function Read-ConfigFile([string]$Path) {
+    try { $file = Get-Item -LiteralPath $Path -Force -ErrorAction Stop }
+    catch [System.Management.Automation.ItemNotFoundException] { return }
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Expected a regular file at $Path"
+    }
+    return ,([IO.File]::ReadAllBytes($Path))
+}
+
+function Write-ConfigFile([string]$Path, [byte[]]$Bytes, [switch]$New) {
+    $tmp = "$Path.$([guid]::NewGuid()).tmp"
+    try {
+        [IO.File]::WriteAllBytes($tmp, $Bytes)
+        [IO.File]::Move($tmp, $Path, !$New)
+    } finally { [IO.File]::Delete($tmp) }
+}
+
+function ConvertFrom-ConfigJson([byte[]]$Bytes) {
+    if ($null -eq $Bytes) { return [ordered]@{} }
+    $reader = [IO.StreamReader]::new([IO.MemoryStream]::new($Bytes))
+    try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    $options = @{}
+    if ($PSVersionTable.PSVersion -ge [version]'7.5') { $options.DateKind = 'String' }
+    $settings = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -ErrorAction Stop @options
+    if ($settings -isnot [Collections.IDictionary]) { throw 'Expected a JSON settings object' }
+    return $settings
+}
+
 function _BackupMergeFile([string]$Path, [string]$Suffix = '.ai-bak')
 {
     if (!(Test-Path -LiteralPath $Path -ErrorAction Stop)) { return }
@@ -249,7 +277,7 @@ function _LineHasJsonCode([string]$Line, [ref]$InBlockComment)
 
 # Inserts missing keys as lines into a JSONC file so comments and formatting survive.
 # Existing keys with a different value are left untouched and reported for hand editing.
-function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDictionary]$Settings, $Data)
+function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDictionary]$Settings, $Data, [switch]$Preview)
 {
     $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
     $edits = [System.Collections.Generic.List[object]]::new()
@@ -373,6 +401,7 @@ function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDi
         }
     }
 
+    if ($Preview) { return @{ Success=$true; Changed=$true; Content=$newText } }
     _BackupMergeFile $Path
     [System.IO.File]::WriteAllText($Path, $newText)
     $result.Success = $true
@@ -380,7 +409,7 @@ function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDi
     return $result
 }
 
-function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settings)
+function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settings, [switch]$Preview)
 {
     $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
     try
@@ -409,7 +438,7 @@ function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settin
                 }
                 if (_HasJsonComments $text)
                 {
-                    return (_SetJsoncSettings -Path $Path -Text $text -Settings $Settings -Data $data)
+                    return (_SetJsoncSettings -Path $Path -Text $text -Settings $Settings -Data $data -Preview:$Preview)
                 }
             }
         }
@@ -427,9 +456,11 @@ function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settin
         $result.Success = $true
         if (-not $changed) { return $result }
 
+        $content = (($data | ConvertTo-Json -Depth 100 -WarningAction Stop) + "`n")
+        if ($Preview) { return @{ Success=$true; Changed=$true; Content=$content } }
         _BackupMergeFile $Path
         $null = New-Item -ItemType Directory -Path (Split-Path $Path) -Force
-        [System.IO.File]::WriteAllText($Path, (($data | ConvertTo-Json -Depth 100 -WarningAction Stop) + "`n"))
+        [System.IO.File]::WriteAllText($Path, $content)
         $result.Changed = $true
     }
     catch
@@ -440,51 +471,7 @@ function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settin
     return $result
 }
 
-function Set-TerminalSettings([string]$Path)
-{
-    $settings = [ordered]@{}
-    $text = ''
-    if (Test-Path -LiteralPath $Path -ErrorAction Stop) {
-        $text = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
-        $options = @{}
-        if ($PSVersionTable.PSVersion -ge [version]'7.5') { $options.DateKind = 'String' }
-        $settings = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -ErrorAction Stop @options
-        if ($settings -isnot [System.Collections.IDictionary]) { throw 'Expected a Terminal settings object' }
-    }
-
-    $before = ConvertTo-Json -InputObject $settings -Depth 100 -WarningAction Stop
-    # Reject unfamiliar layouts rather than replacing profiles or font details.
-    $parent = $settings
-    foreach ($key in 'profiles','defaults','font') {
-        if (!$parent.Contains($key)) { $parent[$key] = [ordered]@{} }
-        if ($parent[$key] -isnot [System.Collections.IDictionary]) { throw "Unsupported Terminal '$key' layout" }
-        $parent = $parent[$key]
-    }
-    $settings.defaultProfile = '{574e775e-4f2a-5b96-ac1e-a2962a402336}'
-    $settings.profiles.defaults = _MergeValue $settings.profiles.defaults ([ordered]@{
-        colorScheme = 'Nord'
-        cursorShape = 'filledBox'
-        font = [ordered]@{ face = 'MartianMono Nerd Font Mono'; size = 9 }
-    })
-    $azure = 'Windows.Terminal.Azure'
-    if ($null -ne $settings.disabledProfileSources -and $settings.disabledProfileSources -isnot [array]) {
-        throw 'Expected a list of disabled Terminal profile sources'
-    }
-    if ($azure -notin $settings.disabledProfileSources) {
-        $settings.disabledProfileSources = @($settings.disabledProfileSources | Where-Object { $_ }) + $azure
-    }
-    if ($null -ne $settings.profiles.list -and $settings.profiles.list -isnot [array]) {
-        throw 'Expected a Terminal profile list'
-    }
-    $settings.profiles.list = @($settings.profiles.list | Where-Object { $_ -and $_.source -ne $azure })
-    $after = ConvertTo-Json -InputObject $settings -Depth 100 -WarningAction Stop
-    if ($before -ceq $after) { return 'Current' }
-    if (_HasJsonComments $text) { throw 'Terminal settings contain comments. Edit by hand to preserve them.' }
-    _BackupMergeFile $Path '.bak'
-    $null = [IO.Directory]::CreateDirectory((Split-Path $Path))
-    [IO.File]::WriteAllText($Path, $after + "`n")
-    return 'Succeeded'
-}
+. "$PSScriptRoot\terminal-settings.ps1"
 
 # Only edit unambiguous bare tables and scalar keys. Other TOML layouts can
 # define the same key without a matching line (inline tables or dotted keys).
@@ -591,7 +578,7 @@ function _SetTomlKey([string[]]$Lines, [string]$Table, [string]$Key, [string]$Va
     return , $list.ToArray()
 }
 
-function Set-TomlSettings([string]$Path, [System.Collections.IDictionary]$Settings)
+function Set-TomlSettings([string]$Path, [System.Collections.IDictionary]$Settings, [switch]$Preview)
 {
     $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
     try
@@ -611,9 +598,11 @@ function Set-TomlSettings([string]$Path, [System.Collections.IDictionary]$Settin
         $result.Success = $true
         if (($lines -join "`n") -ceq ($original -join "`n")) { return $result }
 
+        $content = (($lines -join "`n") + "`n")
+        if ($Preview) { return @{ Success=$true; Changed=$true; Content=$content } }
         _BackupMergeFile $Path
         $null = New-Item -ItemType Directory -Path (Split-Path $Path) -Force
-        [System.IO.File]::WriteAllText($Path, (($lines -join "`n") + "`n"))
+        [System.IO.File]::WriteAllText($Path, $content)
         $result.Changed = $true
     }
     catch
@@ -634,24 +623,66 @@ function Set-Settings
     }
 }
 
-function Restore-Settings
-{
-    foreach ($target in Get-MergeTargets)
-    {
-        $result = [pscustomobject]@{ Name = $target.Name; Path = $target.Path; Restored = $false; Error = $null }
-        $backup = "$($target.Path).ai-bak"
-        try
-        {
-            if (Test-Path $backup)
-            {
-                Move-Item -Path $backup -Destination $target.Path -Force
-                $result.Restored = $true
+function Restore-ManagedJsonValues($Live, $Original, $Managed) {
+    foreach ($key in $Managed.Keys) {
+        if (!$Live.Contains($key)) { continue }
+        if ($Managed[$key] -is [Collections.IDictionary]) {
+            if ($Live[$key] -isnot [Collections.IDictionary]) { continue }
+            $prior = @{}
+            if ($Original.Contains($key)) { $prior = $Original[$key] }
+            if ($prior -isnot [Collections.IDictionary]) {
+                if ($Live[$key].psbase.Count -eq $Managed[$key].psbase.Count -and
+                    (_ValueMatches $Live[$key] $Managed[$key])) { $Live[$key] = $prior }
+                continue
             }
+            $hadValues = $Live[$key].psbase.Count
+            Restore-ManagedJsonValues $Live[$key] $prior $Managed[$key]
+            if ($hadValues -and !$Original.Contains($key) -and !$Live[$key].psbase.Count) { $Live.Remove($key) }
+        } elseif (_ValueMatches $Live[$key] $Managed[$key]) {
+            if ($Original.Contains($key)) { $Live[$key] = $Original[$key] }
+            else { $Live.Remove($key) }
         }
-        catch
-        {
-            $result.Error = $_.Exception.Message
-        }
+    }
+}
+
+# Replay the merge in memory. A matching file is safe to restore exactly,
+# including comments, formatting and encoding. Never overwrite a later edit
+# with an old whole-file backup just because the backup exists.
+function Restore-MergeFile($Target) {
+    $path = $Target.Path
+    $backup = "$path.ai-bak"
+    $original = Read-ConfigFile $backup
+    if ($null -eq $original) { return 'Skipped' }
+    $current = Read-ConfigFile $path
+    if ($null -eq $current) { return 'Edited' }
+
+    $expected = if ($Target.Format -eq 'toml') { Set-TomlSettings $backup $Target.Settings -Preview }
+                else { Set-JsonSettings $backup $Target.Settings -Preview }
+    if (!$expected.Success) { throw $expected.Error }
+    $text = [IO.File]::ReadAllText($path)
+    if ($expected.Changed -and [string]::Equals($text, $expected.Content, [StringComparison]::Ordinal)) {
+        [IO.File]::Move($backup, $path, $true)
+        return 'Restored'
+    }
+    if ($Target.Format -eq 'toml' -or (_HasJsonComments $text) -or
+        (_HasJsonComments ([IO.File]::ReadAllText($backup)))) { return 'Edited' }
+
+    $live = ConvertFrom-ConfigJson $current
+    $prior = ConvertFrom-ConfigJson $original
+    $before = ConvertTo-Json -InputObject $live -Depth 100 -WarningAction Stop
+    Restore-ManagedJsonValues $live $prior $Target.Settings
+    $after = ConvertTo-Json -InputObject $live -Depth 100 -WarningAction Stop
+    if ($after -ceq $before) { return 'Edited' }
+    Write-ConfigFile $path ([Text.Encoding]::UTF8.GetBytes($after + [Environment]::NewLine))
+    [IO.File]::Delete($backup)
+    return 'Merged'
+}
+
+function Restore-Settings {
+    foreach ($target in Get-MergeTargets) {
+        $result = [pscustomobject]@{ Name=$target.Name; Path=$target.Path; Status='Skipped'; Error=$null }
+        try { $result.Status = Restore-MergeFile $target }
+        catch { $result.Error = $_.Exception.Message }
         $result
     }
 }
@@ -720,45 +751,54 @@ function Set-T3Theme
     }
 }
 
-function Restore-T3Theme
-{
-    $result = [pscustomobject]@{ Name = 'T3 Code Nord theme'; Path = $null; Restored = $false; Error = $null }
+function Restore-T3Theme {
     $target = _GetT3ThemeTarget
-    $result.Path = $target.Destination
-
-    $hasBackup = (Test-Path -LiteralPath "$($target.Settings).ai-bak") -or (Test-Path -LiteralPath "$($target.Destination).ai-bak")
-    $hasDest = Test-Path -LiteralPath $target.Destination
-    if (-not $hasBackup -and -not $hasDest) { return $result }
-
-    try
-    {
-        if (Test-Path -LiteralPath "$($target.Settings).ai-bak")
-        {
-            Move-Item -LiteralPath "$($target.Settings).ai-bak" -Destination $target.Settings -Force
+    $result = [pscustomobject]@{ Name='T3 Code Nord theme'; Path=$target.Destination; Status='Skipped'; Error=$null }
+    $ErrorActionPreference = 'Stop'
+    try {
+        $theme = Read-ConfigFile $target.Destination
+        if ($null -eq $theme) { return $result }
+        $source = Read-ConfigFile $target.Source
+        if (![Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($source, $theme)) {
+            $result.Status = 'Edited'
+            return $result
         }
-        elseif (Test-Path -LiteralPath $target.Settings)
-        {
-            $command = _GetT3ThemeCommand
-            if (-not $command) { $result.Error = 'T3 CLI unavailable; could not clear its theme'; return $result }
-            $output = @(& $command.Source theme clear 2>&1)
-            if ($LASTEXITCODE -ne 0) { throw "t3 theme clear failed: $($output -join ' ')" }
+        $settings = Read-ConfigFile $target.Settings
+        $prior = Read-ConfigFile "$($target.Settings).ai-bak"
+        $previousTheme = Read-ConfigFile "$($target.Destination).ai-bak"
+        if ($null -ne $settings) {
+            $live = ConvertFrom-ConfigJson $settings
+            if ($live.defaultTheme -cne $target.Id) {
+                $result.Status = 'Edited'
+                return $result
+            }
+            if ($null -ne $prior) {
+                if (_HasJsonComments ([IO.File]::ReadAllText($target.Settings))) {
+                    $result.Status = 'Edited'
+                    return $result
+                }
+                $old = ConvertFrom-ConfigJson $prior
+                foreach ($key in 'defaultTheme','defaultThemeSetAt') {
+                    if ($old.Contains($key)) { $live[$key] = $old[$key] }
+                    else { $live.Remove($key) }
+                }
+                $json = ConvertTo-Json -InputObject $live -Depth 100 -WarningAction Stop
+                Write-ConfigFile $target.Settings ([Text.Encoding]::UTF8.GetBytes($json + [Environment]::NewLine))
+                [IO.File]::Delete("$($target.Settings).ai-bak")
+            } else {
+                $command = _GetT3ThemeCommand
+                if (!$command) { throw 'T3 CLI unavailable. Could not clear its theme.' }
+                if ((_GetT3EnvironmentTheme $command) -cne $target.Id) { $result.Status = 'Edited'; return $result }
+                $output = @(& $command.Source theme clear 2>&1)
+                if ($LASTEXITCODE -ne 0) { throw "t3 theme clear failed: $($output -join ' ')" }
+            }
         }
-
-        if (Test-Path -LiteralPath "$($target.Destination).ai-bak")
-        {
-            Move-Item -LiteralPath "$($target.Destination).ai-bak" -Destination $target.Destination -Force
+        if ($null -ne $previousTheme) {
+            [IO.File]::Move("$($target.Destination).ai-bak", $target.Destination, $true)
+        } else {
+            [IO.File]::Delete($target.Destination)
         }
-        else
-        {
-            Remove-Item -LiteralPath $target.Destination -Force -ErrorAction SilentlyContinue
-        }
-
-        $result.Restored = $true
-        return $result
-    }
-    catch
-    {
-        $result.Error = $_.Exception.Message
-        return $result
-    }
+        $result.Status = 'Restored'
+    } catch { $result.Error = $_.Exception.Message }
+    return $result
 }

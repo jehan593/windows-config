@@ -1,14 +1,14 @@
 # ==============================================================================
 # 1. SELF-ELEVATION BLOCK
 # ==============================================================================
-$ConfigPath = $env:WINDOWS_CONFIG_PATH
-if (-not $ConfigPath) { $ConfigPath = $PSScriptRoot }
+param([switch]$ElevatedReset)
+$ConfigPath = $PSScriptRoot
 
 . "$ConfigPath\helpers\elevate.ps1"
 
 try
 {
-    Assert-Elevated -ScriptPath $PSCommandPath -Title "Reset"
+    Assert-Elevated -ScriptPath $PSCommandPath -Title "Reset" -Arguments @('-ElevatedReset')
 }
 catch
 {
@@ -29,12 +29,13 @@ catch
 # ==============================================================================
 # 2. PRE-FLIGHT (CONFIRMATION BANNERS)
 # ==============================================================================
+$script:resetFailures = [Collections.Generic.List[string]]::new()
 Clear-Host
 Write-Host ""
 Write-Host " ┌──────────────────────────────────────────┐" -ForegroundColor Red
 Write-Host " │           WINDOWS CONFIG RESET           │" -ForegroundColor Red
 Write-Host " ├──────────────────────────────────────────┤" -ForegroundColor Red
-Write-Host " │   This will UNDO everything setup did!   │" -ForegroundColor Yellow
+Write-Host " │   Restore settings and remove links      │" -ForegroundColor Yellow
 Write-Host " └──────────────────────────────────────────┘" -ForegroundColor Red
 Write-Host ""
 
@@ -52,325 +53,156 @@ Write-Host "`nStarting Reset..." -ForegroundColor Gray
 # ==============================================================================
 . "$ConfigPath\helpers\dotfiles.ps1"
 
-$HomeSourceRoot = Join-Path $ConfigPath "home"
-
-Write-Host "`n> Removing Links to Home Directory..." -ForegroundColor Blue
-foreach ($item in (Get-ChildItem -Path $HomeSourceRoot -Recurse -File)) {
-    $relativePath = $item.FullName.Substring($HomeSourceRoot.Length + 1)
-    $destPath = Join-Path $HOME $relativePath
-    Remove-Symlink -Path $destPath -Target $item.FullName
-}
-
-Write-Host "`n> Restoring Config Merges..." -ForegroundColor Blue
-foreach ($result in (Restore-Settings)) {
-    if ($result.Error) { Write-Host "Failed to restore $($result.Name): $($result.Error)" -ForegroundColor Red }
-    elseif ($result.Restored) { Write-Host "Restored original: $($result.Path)" -ForegroundColor Green }
-    else { Write-Host "No backup, left as is: $($result.Path)" -ForegroundColor Gray }
-}
-
-$t3ThemeResult = Restore-T3Theme
-if ($t3ThemeResult.Error) { Write-Host "Failed to restore $($t3ThemeResult.Name): $($t3ThemeResult.Error)" -ForegroundColor Red }
-elseif ($t3ThemeResult.Restored) { Write-Host "Restored $($t3ThemeResult.Name): $($t3ThemeResult.Path)" -ForegroundColor Green }
-else { Write-Host "No theme backup, left as is: $($t3ThemeResult.Path)" -ForegroundColor Gray }
-
-function Remove-RegistryValues {
-    param([array]$Values, [string]$RegPath, [string]$StopAt)
-
-    if (-not (Test-Path $RegPath)) {
-        Write-Host "Registry key not found: $(Split-Path $RegPath -Leaf) (Skipped)" -ForegroundColor Gray
-        return
-    }
-
-    try {
-        foreach ($entry in $Values) {
-            $isDefaultValue = $entry.name -eq '(Default)'
-
-            # No "default" field -> delete. "default" present -> restore it instead.
-            if ($null -ne $entry.default) {
-                $propType, $propValue = ConvertTo-RegistryTypedValue -Type $entry.type -RawValue $entry.default -EntryName $entry.name
-
-                if ($isDefaultValue) {
-                    Set-Item -Path $RegPath -Value $propValue | Out-Null
-                } else {
-                    New-ItemProperty -Path $RegPath -Name $entry.name -Value $propValue -PropertyType $propType -Force | Out-Null
-                }
-                Write-Host "Restored default value: $($entry.name)" -ForegroundColor Gray
-            }
-            elseif ($isDefaultValue) {
-                # reg.exe /ve is the only way to delete a key's default value.
-                $regExePath = $RegPath -replace '^([A-Z]+):\\', '$1\'
-                reg.exe delete $regExePath /ve /f 2>$null | Out-Null
-            }
-            else {
-                Remove-ItemProperty -Path $RegPath -Name $entry.name -Force -ErrorAction SilentlyContinue
-            }
-        }
-        Write-Host "Reverted managed values at: $RegPath" -ForegroundColor Green
-
-        # Only remove keys we created - never touch pre-existing content.
-        $current = $RegPath
-        while ($current -and $current -ne $StopAt -and (Test-Path $current)) {
-            $item = Get-Item -Path $current
-            if ($item.ValueCount -gt 0 -or $item.SubKeyCount -gt 0) { break }
-
-            Remove-Item -Path $current -Force
-            Write-Host "Removed now-empty key: $(Split-Path $current -Leaf)" -ForegroundColor Gray
-            $current = Split-Path $current -Parent
+Invoke-ResetStep 'Dotfile inventory' {
+    $source = Join-Path $ConfigPath 'home'
+    foreach ($item in Get-ChildItem -LiteralPath $source -Recurse -File) {
+        $relative = [IO.Path]::GetRelativePath($source, $item.FullName)
+        Invoke-ResetStep "Link $relative" {
+            Remove-Symlink -Path (Join-Path $HOME $relative) -Target $item.FullName
         }
     }
-    catch {
-        Write-Host "Error clearing registry values for $(Split-Path $RegPath -Leaf): $_" -ForegroundColor Red
+}
+
+function Show-ConfigRestore($Result) {
+    if ($Result.Error) { throw $Result.Error }
+    switch ($Result.Status) {
+        'Restored' { Write-Host "Restored original: $($Result.Path)" -ForegroundColor Green }
+        'Merged'   { Write-Host "Restored managed settings and kept later edits: $($Result.Path)" -ForegroundColor Green }
+        'Edited'   { Write-Warning "Kept changed or missing file and any backups: $($Result.Path)" }
+        'Skipped'  { Write-Host "Nothing to restore: $($Result.Path)" -ForegroundColor Gray }
+        default    { throw 'Unexpected settings restore result' }
     }
 }
 
-$RegistryFile = Join-Path $ConfigPath "registry\registry.json"
-$RegistryData = Get-Content $RegistryFile -Raw | ConvertFrom-Json
-$RegistryHives = @('HKLM', 'HKCU')
-
-Write-Host "`n> Removing/Resetting Registry Values" -ForegroundColor Blue
-
-foreach ($hive in $RegistryHives) {
-    $entries = $RegistryData.$hive
-    if (-not $entries) { continue }
-
-    $hiveStopAt = "${hive}:\"
-    # Deepest keys first so children are cleared before parents.
-    $sortedEntries = $entries | Sort-Object { ($_.path -split '\\').Count } -Descending
-
-    foreach ($entry in $sortedEntries) {
-        $regPath = "${hive}:\$($entry.path)"
-        Remove-RegistryValues -Values $entry.values -RegPath $regPath -StopAt $hiveStopAt
-        Write-Host ""
+Write-Host '> Restoring config merges' -ForegroundColor Blue
+Invoke-ResetStep 'Application settings' {
+    foreach ($result in Restore-Settings) {
+        Invoke-ResetStep $result.Name { Show-ConfigRestore $result }
     }
 }
+Invoke-ResetStep 'T3 Code theme' { Show-ConfigRestore (Restore-T3Theme) }
 
-Remove-ItemProperty -Path 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Name DownloadMode -ErrorAction SilentlyContinue
-
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1" -Reset
-
-# Restore the default Windows UAC notification level.
-$uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
-Set-ItemProperty -Path $uacKey -Name PromptOnSecureDesktop -Type DWord -Value 1
-Set-ItemProperty -Path $uacKey -Name ConsentPromptBehaviorAdmin -Type DWord -Value 5
-
-# ==============================================================================
-# 4. ASSETS & THEMING ROLLBACK
-# ==============================================================================
-Write-Host "`n> Martian Mono Font " -ForegroundColor Blue
-
-$windowsFontDir = "$env:WINDIR\Fonts"
-$fontsRegPath   = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
-
-foreach ($font in Get-ChildItem -Path $windowsFontDir -Filter "MartianMono*" -ErrorAction SilentlyContinue) {
-    try {
-        $regName = Get-FontRegistryName $font.Name
-        
-        Remove-ItemProperty -Path $fontsRegPath -Name $regName -ErrorAction SilentlyContinue
-        Remove-Item $font.FullName -Force -ErrorAction Stop
-        Write-Host "Removed: $($font.Name)" -ForegroundColor Gray
-    }
-    catch {
-        Write-Host "Failed to remove: $($font.Name)" -ForegroundColor Yellow
-    }
-}
-
-Remove-Item "$env:LOCALAPPDATA\windows-config-files\martianmono.version" -Force -ErrorAction SilentlyContinue
-
-Write-Host "`n>Windows Terminal Nord Theme" -ForegroundColor Blue
-$wtFragmentPath = "$env:LOCALAPPDATA\Microsoft\Windows Terminal\Fragments\nord"
-
-if (Test-Path $wtFragmentPath)
-{
-    try {
-        Remove-Item $wtFragmentPath -Recurse -Force -ErrorAction Stop
-        Write-Host "Removed Nord theme fragment folder" -ForegroundColor Green
-    }
-    catch {
-        Write-Host "Failed to remove Nord theme fragment folder: $($_.Exception.Message)" -ForegroundColor Red
-    }
-}
-else
-{
-    Write-Host "Nord theme fragment not found (Skipped)" -ForegroundColor Gray
-}
-
-Write-Host "`n> Removing Cloned Repos" -ForegroundColor Blue
-
-foreach ($entry in (Get-RepoList)) {
-    $repo = Get-RepoEntry $entry
-    $repoPath = $repo.Path
-
-    if (-not (Test-Path $repoPath)) {
-        Write-Host "$($repo.Name) not found, skipping." -ForegroundColor Yellow
-        continue
-    }
-
-    $confirm = Read-Host "Remove $($repo.Name) ($($repo.DisplayPath))? (y/N)"
-    if ($confirm.Trim().ToLower() -in @("y", "yes")) {
-        try {
-            Remove-Item $repoPath -Recurse -Force -ErrorAction Stop
-            Write-Host "Removed $($repo.Name)." -ForegroundColor Green
+function Restore-RegistryValues([string]$RegPath, [array]$Values) {
+    foreach ($entry in $Values) {
+        Invoke-ResetStep "$RegPath\$($entry.name)" {
+            $status = Set-TrackedRegistryValue $RegPath $entry.name -Reset
+            if ($status -eq 'Restored') { Write-Host "Restored $RegPath\$($entry.name)" -ForegroundColor Green }
+            if ($status -eq 'Edited') { Write-Host "Kept later change to $RegPath\$($entry.name)" -ForegroundColor Gray }
         }
-        catch {
-            Write-Host "Failed to remove $($repo.Name): $($_.Exception.Message)" -ForegroundColor Red
-        }
-    } else {
-        Write-Host "Skipping removal of $($repo.Name)." -ForegroundColor Yellow
     }
+}
+
+Write-Host '> Restoring saved registry preferences. Untracked values are left alone.' -ForegroundColor Blue
+Invoke-ResetStep 'Registry manifest' {
+    $registryData = Get-Content -LiteralPath "$ConfigPath\registry\registry.json" -Raw | ConvertFrom-Json
+    foreach ($hive in 'HKLM','HKCU') {
+        if (!$registryData.$hive) { throw "Missing $hive registry entries" }
+        foreach ($group in $registryData.$hive) {
+            Restore-RegistryValues "$($hive):\$($group.path)" $group.values
+        }
+    }
+}
+Restore-RegistryValues 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' @(
+    @{ name = 'DownloadMode' }
+)
+Restore-RegistryValues 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' @(
+    @{ name = 'PromptOnSecureDesktop' }
+    @{ name = 'ConsentPromptBehaviorAdmin' }
+)
+Invoke-ResetStep 'Start shortcut' { $null = Set-StartSettingsShortcut -Reset }
+Invoke-ResetStep 'Notification icons' { Set-NotificationIconPreferences -Reset }
+Invoke-ResetStep 'Microsoft Store preferences' {
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1" -Reset
+    if ($LASTEXITCODE -notin 0, 3) { throw "Store helper exited with $LASTEXITCODE" }
 }
 
 # ==============================================================================
-# 5. WIREGUARD MANAGER ROLLBACK
+# 4. ASSETS AND CLONED REPOSITORIES
 # ==============================================================================
-Write-Host "`n> WireGuard Manager Rollback" -ForegroundColor Blue
-
 $configScriptsDir = "$env:LOCALAPPDATA\windows-config-files"
+Write-Host '> Martian Mono fonts' -ForegroundColor Blue
+Invoke-ResetStep 'Martian Mono fonts' {
+    Remove-ManagedFonts "$env:WINDIR\Fonts" 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' "$configScriptsDir\martianmono.version"
+}
+
+Write-Host '> Windows Terminal' -ForegroundColor Blue
+Invoke-ResetStep 'Terminal settings' {
+    $settingsPath = "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json"
+    Write-Host "Terminal settings: $(Restore-TerminalFile $settingsPath -Settings)"
+}
+Invoke-ResetStep 'Nord fragment' {
+    $fragmentPath = "$env:LOCALAPPDATA\Microsoft\Windows Terminal\Fragments\nord\nord.json"
+    Write-Host "Nord fragment: $(Restore-TerminalFile $fragmentPath)"
+}
+
+Write-Host '> Checking cloned repositories' -ForegroundColor Blue
+Invoke-ResetStep 'Repository list' {
+    foreach ($entry in Get-RepoList) {
+        Invoke-ResetStep "Repository $entry" { Remove-SetupRepo (Get-RepoEntry $entry) }
+    }
+}
+
+# ==============================================================================
+# 5. TUNNELS AND GITGET
+# ==============================================================================
 $backupRoot = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup"
-if (-not (Remove-TunnelManager -Manager wgm -DataRoot $configScriptsDir -BackupRoot $backupRoot)) {
-    Write-Warning "WGM cleanup incomplete. Keeping local data."
+Write-Host '> WireGuard Manager' -ForegroundColor Blue
+Invoke-ResetStep 'WGM' {
+    if (!(Remove-TunnelManager wgm $configScriptsDir $backupRoot)) { throw 'Cleanup incomplete. Kept local data.' }
 }
-
-# ==============================================================================
-# 6. WIREPROXY MANAGER ROLLBACK
-# ==============================================================================
-Write-Host "`n>Wireproxy Manager Rollback" -ForegroundColor Blue
-
-$wpmRemoved = Remove-TunnelManager -Manager wpm -DataRoot $configScriptsDir -BackupRoot $backupRoot
-if (-not $wpmRemoved) {
-    Write-Host "Leaving WPM data and Wireproxy in place." -ForegroundColor Yellow
+Write-Host '> Wireproxy Manager' -ForegroundColor Blue
+$wpmRemoved = Invoke-ResetStep 'WPM' {
+    $removed = Remove-TunnelManager wpm $configScriptsDir $backupRoot
+    if ($false -eq $removed) { throw 'Cleanup incomplete. Kept local data.' }
+    $removed
 }
-else {
-    $wireproxyBinDir = "$env:LOCALAPPDATA\windows-config-files\bin"
-    # Legacy wireproxy install location (pre-gitget).
-    $wireproxyExe    = Join-Path $wireproxyBinDir "wireproxy.exe"
-    if (Test-Path $wireproxyExe) {
-        try {
-            Remove-Item $wireproxyExe -Force -ErrorAction Stop
-            Write-Host "Deleted legacy wireproxy binary from: $wireproxyExe" -ForegroundColor Green
-        }
-        catch {
-            Write-Host "Failed to delete wireproxy binary. File might be locked." -ForegroundColor Red
+if (!$wpmRemoved) {
+    Write-Host 'Leaving WPM data and Wireproxy in place.' -ForegroundColor Yellow
+} else {
+    $wireproxyBinDir = "$configScriptsDir\bin"
+    Invoke-ResetStep 'Legacy Wireproxy files' {
+        Remove-ResetFile "$wireproxyBinDir\wireproxy.exe"
+        Remove-ResetFile "$wireproxyBinDir\wireproxy.version"
+        if ((Test-Path -LiteralPath $wireproxyBinDir) -and !(Get-ChildItem -LiteralPath $wireproxyBinDir -Force)) {
+            [IO.Directory]::Delete($wireproxyBinDir)
         }
     }
-
-    Remove-Item "$wireproxyBinDir\wireproxy.version" -Force -ErrorAction SilentlyContinue
-
-    if ((Test-Path $wireproxyBinDir) -and -not (Get-ChildItem $wireproxyBinDir -Force -ErrorAction SilentlyContinue)) {
-        Remove-Item $wireproxyBinDir -Force -ErrorAction SilentlyContinue
-    }
-
-    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    if ($userPath -like "*$wireproxyBinDir*") {
-        $newPath = ($userPath -split ';' | Where-Object { $_ -and $_ -ne $wireproxyBinDir }) -join ';'
-        [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
-        Write-Host "Removed wireproxy bin directory from User PATH" -ForegroundColor Green
-    }
-
-    if ((Test-Path $configScriptsDir) -and -not (Get-ChildItem $configScriptsDir -Force)) {
-        Remove-Item $configScriptsDir -Force -ErrorAction SilentlyContinue
-        Write-Host "Cleaned empty root config directory" -ForegroundColor Gray
+    Invoke-ResetStep 'Legacy Wireproxy PATH' {
+        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $parts = $userPath -split ';'
+        if ($wireproxyBinDir -in $parts) {
+            [Environment]::SetEnvironmentVariable('Path', (($parts -ne $wireproxyBinDir) -join ';'), 'User')
+        }
     }
 }
 
-# ==============================================================================
-# 6b. GITGET CONFIG BACKUP AND APP REMOVAL
-# ==============================================================================
-Write-Host "`n>GitGet Tools" -ForegroundColor Blue
-Remove-GitGetData -Tool "$ConfigPath\tools\gitget.ps1" -BackupRoot $backupRoot -KeepWireproxy:(-not $wpmRemoved)
+Write-Host '> GitGet tools' -ForegroundColor Blue
+Invoke-ResetStep 'GitGet' {
+    $removed = Remove-GitGetData -Tool "$ConfigPath\tools\gitget.ps1" -BackupRoot $backupRoot -KeepWireproxy:(!$wpmRemoved)
+    if ($false -eq $removed) { throw 'Backup or removal failed. Kept remaining data for retry.' }
+}
 
 # ==============================================================================
-# 7. INIT CACHES CLEANUP
+# 6. INIT CACHES AND ENVIRONMENT
 # ==============================================================================
-Write-Host "`n> Clearing Init Caches" -ForegroundColor Blue
-
-$cacheFiles = @(
-    "$env:LOCALAPPDATA\windows-config-files\ps-cache\starship_init.ps1",
-    "$env:LOCALAPPDATA\windows-config-files\ps-cache\zoxide_init.ps1",
-    "$env:LOCALAPPDATA\windows-config-files\ps-cache\betterfox_user.js",
-    "$env:LOCALAPPDATA\windows-config-files\ps-cache\betterfox_etag.txt",
-    "$env:LOCALAPPDATA\windows-config-files\winget_search_cache.txt"
+Write-Host '> Clearing init caches' -ForegroundColor Blue
+foreach ($cache in 'ps-cache\starship_init.ps1','ps-cache\zoxide_init.ps1','ps-cache\betterfox_user.js',
+    'ps-cache\betterfox_etag.txt','winget_search_cache.txt') {
+    Invoke-ResetStep "Cache $cache" { Remove-ResetFile (Join-Path $configScriptsDir $cache) }
+}
+Invoke-ResetStep 'Empty configuration directory' {
+    if ((Test-Path -LiteralPath $configScriptsDir) -and !(Get-ChildItem -LiteralPath $configScriptsDir -Force)) {
+        [IO.Directory]::Delete($configScriptsDir)
+    }
+}
+Restore-RegistryValues 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' @(
+    @{ name = 'WINDOWS_CONFIG_PATH' }
 )
 
-foreach ($cache in $cacheFiles) {
-    if (Test-Path $cache) {
-        try {
-            Remove-Item $cache -Force -ErrorAction Stop
-            Write-Host "Cleared: $(Split-Path $cache -Leaf)" -ForegroundColor Green
-        }
-        catch {
-            Write-Host "Failed to clear: $(Split-Path $cache -Leaf)" -ForegroundColor Red
-        }
-    }else{
-        Write-Host "Not found: $(Split-Path $cache -Leaf)" -ForegroundColor Gray
-    }
-}
-
-# ==============================================================================
-# 8. GLOBAL ENVIRONMENT VARIABLES CLEANUP
-# ==============================================================================
-Write-Host "`n>Global Environment Variables" -ForegroundColor Blue
-
-try
-{
-    $machineVar = [System.Environment]::GetEnvironmentVariable("WINDOWS_CONFIG_PATH", [System.EnvironmentVariableTarget]::Machine)
-    
-    if ($machineVar)
-    {
-        [System.Environment]::SetEnvironmentVariable("WINDOWS_CONFIG_PATH", $null, [System.EnvironmentVariableTarget]::Machine)
-        Write-Host "Removed WINDOWS_CONFIG_PATH from Machine registry scope" -ForegroundColor Green
-    }
-    else
-    {
-        Write-Host "WINDOWS_CONFIG_PATH not found in Machine registry scope (Skipped)" -ForegroundColor Gray
-    }
-}
-catch
-{
-    Write-Host "Failed to remove environment variable: $_" -ForegroundColor Red
-}
-
-# ==============================================================================
-# 9. WINDOWS TERMINAL CONFIGURATION RESET
-# ==============================================================================
-Write-Host "`n>Windows Terminal Configuration" -ForegroundColor Blue
-
-$wtSettingsPath = "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json"
-$fallbackPs5Guid = "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}"
-
-if (-not (Test-Path $wtSettingsPath))
-{
-    Write-Host "Windows Terminal settings footprint not found (Skipped)" -ForegroundColor Gray
-}
-else
-{
-    try
-    {
-        $settings = Get-Content $wtSettingsPath -Raw | ConvertFrom-Json
-        
-        $settings.profiles | Add-Member -NotePropertyName "defaults" -NotePropertyValue ([PSCustomObject]@{}) -Force
-        Write-Host "Cleared customized terminal profile theme/font defaults" -ForegroundColor Green
-
-        $profileList = if ($settings.profiles.list) { @($settings.profiles.list) } else { @() }
-        $nativePs5Profile = $profileList | Where-Object { $_.name -like "*Windows PowerShell*" } | Select-Object -First 1
-        
-        $restoreGuid = if ($nativePs5Profile.guid) { $nativePs5Profile.guid } else { $fallbackPs5Guid }
-        
-        $settings | Add-Member -NotePropertyName "defaultProfile" -NotePropertyValue $restoreGuid -Force
-        Write-Host "Restored terminal default profile launcher target" -ForegroundColor Green
-
-        $settings | ConvertTo-Json -Depth 20 | Set-Content $wtSettingsPath -Encoding UTF8
-        Write-Host "Saved reverted terminal JSON settings" -ForegroundColor Green
-    }
-    catch
-    {
-        Write-Host "Failed to modify Windows Terminal configuration file: $_" -ForegroundColor Red
-    }
-}
-
-# ==============================================================================
-# 10. RESET COMPLETE
-# ==============================================================================
-Write-Host "`n>>> RESET COMPLETE <<<`n" -ForegroundColor Green
+if ($script:resetFailures.Count) {
+    Write-Host ">>> RESET INCOMPLETE ($($script:resetFailures.Count) failed) <<<" -ForegroundColor Red
+    foreach ($failure in $script:resetFailures) { Write-Host "  - $failure" -ForegroundColor Red }
+} else { Write-Host '>>> RESET FINISHED <<<' -ForegroundColor Green }
 Write-Host "Note: Uninstall these manually if you no longer use them:" -ForegroundColor Yellow
 foreach ($app in (Get-WingetApps)) { Write-Host "  • $app" -ForegroundColor Yellow }
 foreach ($module in (Get-PsModules)) { Write-Host "  • $module (PowerShell module)" -ForegroundColor Yellow }
@@ -378,4 +210,7 @@ Write-Host "  • PowerShell 7" -ForegroundColor Yellow
 Write-Host ""
 Write-Host "Restart Explorer or sign out and sign back in to apply some registry tweaks." -ForegroundColor Gray
 Write-Host ""
-Pause
+# The launcher exits on elevation handoff. Keep that new window open for errors too.
+if ($ElevatedReset -or !$script:resetFailures.Count) { Pause }
+if ($script:resetFailures.Count) { exit 1 }
+exit 0

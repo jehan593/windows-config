@@ -3,8 +3,12 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 . "$root\helpers\packages.ps1"
 . "$root\helpers\setup.ps1"
+. "$root\helpers\reset-tools.ps1"
 . "$root\helpers\registry-value.ps1"
 $ast = [Management.Automation.Language.Parser]::ParseFile("$root\_setup.ps1", [ref]$null, [ref]$null)
+$resetAst = [Management.Automation.Language.Parser]::ParseFile("$root\_reset.ps1", [ref]$null, [ref]$null)
+$restore = $resetAst.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Restore-RegistryValues'}, $false)
+. ([scriptblock]::Create($restore.Extent.Text))
 foreach ($fn in $ast.FindAll({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst]}, $false)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -128,19 +132,73 @@ $cdp = ($registry.HKCU | Where-Object path -eq 'Software\Microsoft\Windows\Curre
 Assert ($cdp.Count -eq 2 -and 'RomeSdkChannelUserAuthzPolicy' -in $cdp.name -and 'CdpSessionUserAuthzPolicy' -in $cdp.name) 'Incorrect cross-device sharing settings'
 Assert (!($cdp | Where-Object { $_.type -ne 'DWord' -or $_.value -ne 0 })) 'App experiences sharing must be off'
 & {
-    # A memory-backed key verifies both the new preferences and unchanged reruns.
-    $data = @{ NearShareChannelUserAuthzPolicy = 2; RomeSdkChannelUserAuthzPolicy = 1 }
-    $fakeKey = [pscustomobject]@{Values=$data}
-    $fakeKey | Add-Member ScriptMethod GetValueNames { @($this.Values.Keys) }
-    $fakeKey | Add-Member ScriptMethod GetValueKind { 'DWord' }
-    $fakeKey | Add-Member ScriptMethod GetValue { $this.Values[$args[0]] }
-    function Test-Path { $true }
-    function Get-Item { $fakeKey }
-    function New-ItemProperty($Name,$Value) { $data[$Name] = $Value; $script:writes++ }
-    $script:writes = 0
-    Set-RegistryValues 'Fake:\CDP' $cdp 6>$null
-    Set-RegistryValues 'Fake:\CDP' $cdp 6>$null
-    Assert ($script:writes -eq 2 -and $data.NearShareChannelUserAuthzPolicy -eq 2) 'Redundant writes or modified Nearby sharing'
-    Assert ($data.RomeSdkChannelUserAuthzPolicy -eq 0 -and $data.CdpSessionUserAuthzPolicy -eq 0) 'Share across devices was not disabled'
+    function Open-PreferenceStore([string]$Area, [bool]$User, [switch]$Reset) {
+        $path = "$base\backup\$Area"
+        if ($Reset) { return [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($path, $true) }
+        return [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($path)
+    }
+    $base = "Software\windows-config-setup-test-$([guid]::NewGuid())"
+    $path = "HKCU:\$base\CDP"
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("$base\CDP")
+    try {
+        $script:resetFailures = [Collections.Generic.List[string]]::new()
+        $script:setupResults.Clear()
+        foreach ($hive in 'HKCU','HKLM') {
+            foreach ($group in $registry.$hive) {
+                $testPath = "HKCU:\$base\manifest\$hive\$($group.path)"
+                Set-RegistryValues $testPath $group.values 6>$null
+                Set-RegistryValues $testPath $group.values 6>$null
+                Restore-RegistryValues $testPath $group.values 6>$null
+                Assert ((Get-Item -LiteralPath $testPath).ValueCount -eq 0) "Setup values left at $testPath"
+            }
+        }
+        $count = $registry.HKCU.values.Count + $registry.HKLM.values.Count
+        Assert (!$script:resetFailures.Count -and @($script:setupResults | Where-Object Status -eq Succeeded).Count -eq $count -and
+            @($script:setupResults | Where-Object Status -eq Current).Count -eq $count) 'A registry entry failed to apply, rerun or restore'
+        $key.SetValue('NearShareChannelUserAuthzPolicy', 2)
+        $key.SetValue('RomeSdkChannelUserAuthzPolicy', 1)
+        $script:setupResults.Clear()
+        Set-RegistryValues $path $cdp 6>$null
+        Set-RegistryValues $path $cdp 6>$null
+        Assert (($script:setupResults.Status -join ',') -eq 'Succeeded,Succeeded,Current,Current') 'Setup did not skip unchanged settings'
+        Assert ($key.GetValue('NearShareChannelUserAuthzPolicy') -eq 2) 'Nearby sharing changed'
+        foreach ($entry in $cdp) {
+            Assert ($key.GetValue($entry.name) -eq 0) 'Share across devices was not disabled'
+            Assert ((Set-TrackedRegistryValue $path $entry.name DWord 0 -Reset) -eq 'Restored') 'Failed to restore sharing'
+        }
+        Assert ($key.GetValue('RomeSdkChannelUserAuthzPolicy') -eq 1 -and $null -eq $key.GetValue('CdpSessionUserAuthzPolicy')) 'Lost original or absence'
+        foreach ($test in @(
+            @{name='(Default)'; kind='String'; value=''}
+            @{name='Paths'; kind='MultiString'; value=[string[]]@('a','b')}
+            @{name='Raw'; kind='ExpandString'; value='%USERPROFILE%\etc'}
+            @{name='Bytes'; kind='Binary'; value=[byte[]]@(0,1,254)}
+            @{name='Large'; kind='QWord'; value=12345678901234L}
+        )) {
+            $name = if ($test.name -eq '(Default)') { '' } else { $test.name }
+            $key.SetValue($name, $test.value, $test.kind)
+            $null = Set-TrackedRegistryValue $path $test.name DWord 1
+            $null = Set-TrackedRegistryValue $path $test.name DWord 1
+            $null = Set-TrackedRegistryValue $path $test.name DWord 1 -Reset
+            $raw = $key.GetValue($name, $null, 'DoNotExpandEnvironmentNames')
+            Assert ($key.GetValueKind($name) -eq $test.kind -and [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($raw, $test.value)) "Lost original $($test.kind)"
+        }
+        $null = Set-TrackedRegistryValue $path Manual String setup
+        $key.SetValue('Manual','changed')
+        Assert ((Set-TrackedRegistryValue $path Manual String setup -Reset) -eq 'Edited' -and $key.GetValue('Manual') -eq 'changed') 'Later edit lost'
+        Assert ((Set-TrackedRegistryValue $path Manual String setup -Reset) -eq 'Skipped') 'Reset replayed stale backup'
+        $key.SetValue('Existing', 1)
+        $null = Set-TrackedRegistryValue $path Existing DWord 1
+        $null = Set-TrackedRegistryValue $path Existing DWord 1 -Reset
+        Assert ($key.GetValue('Existing') -eq 1) 'Reset claimed an existing matching value'
+        & {
+            function Open-PreferenceStore { throw 'backup unavailable' }
+            $failed = $false
+            try { Set-TrackedRegistryValue $path Existing DWord 0 } catch { $failed = $true }
+            Assert ($failed -and $key.GetValue('Existing') -eq 1) 'Original changed after backup failure'
+        }
+    } finally {
+        $key.Dispose()
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($base, $false)
+    }
 }
 Write-Host "Passed $script:passed offline setup assertions."
