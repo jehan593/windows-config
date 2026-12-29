@@ -57,6 +57,13 @@
   ],
   "HKCU": [
     {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\CDP",
+      "values": [
+        { "name": "RomeSdkChannelUserAuthzPolicy", "type": "DWord", "value": 0, "default": 1 },
+        { "name": "CdpSessionUserAuthzPolicy", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
       "path": "Software\\Microsoft\\InputPersonalization",
       "values": [
         { "name": "RestrictImplicitInkCollection", "type": "DWord", "value": 1 },

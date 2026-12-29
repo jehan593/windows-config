@@ -127,6 +127,19 @@ function _GetReleases { return $script:releases }
     $testConfig.apps.PSObject.Properties.Remove('servy')
     _Add
     Assert (!$testConfig.apps.servy) 'Missing net48 build fell back to a different installer'
+    $PassThru = $true
+    $NoInstall = $false
+    function _GetInstalledState { @{ installed = $false } }
+    function _InstallTrackedApp { $false }
+    $results = @(_Add)
+    Assert ($results.Count -eq 2 -and ($results.Status -join ',') -eq 'Failed,Failed') 'Missing asset or failed tracked install was marked successful'
+    $missingNet48 = $false
+    function _InstallTrackedApp { throw 'simulated install exception' }
+    function _InstallAppPayload { $true }
+    $results = @(_Add)
+    Assert ($results[0].Status -eq 'Failed' -and $results[1].Status -eq 'Succeeded') 'Manifest failure stopped the next install'
+    function _GetInstalledState { @{ installed = $true; version = '1' } }
+    Assert (((_Add).Status -join ',') -eq 'Present,Present') 'Repeat manifest add lost installed status'
 }
 
 $script:releases = @((Release '26.04' '7z2604-x64.exe'), (Release '26.03' '7z2603-x64.exe'))
@@ -601,6 +614,7 @@ $result = _CheckOne 'test' $app $null
 Assert ($result.hasUpdate) 'A newer release was not detected for a portable app'
 
 # --- adding an app installs it unless it is already there ------------------
+function Read-Host { '' } # Accept the default alias without a console.
 $DownloadsDir = Join-Path $env:TEMP 'gitget-tests-downloads'
 $AppsDir = Join-Path $env:TEMP 'gitget-tests-apps'
 $SharedBinDir = Join-Path $env:TEMP 'gitget-tests-shared-bin'

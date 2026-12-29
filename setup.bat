@@ -59,8 +59,7 @@ if not errorlevel 1 if not !RC!==2 if !RC! GEQ 1 (
     pause >nul
 )
 
-endlocal
-goto :eof
+endlocal & exit /b %RC%
 
 :FindPwsh
 set "PWSH="

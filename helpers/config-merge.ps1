@@ -162,10 +162,18 @@ function _MergeValue($Current, $Wanted)
     return $Wanted
 }
 
-function _BackupMergeFile([string]$Path)
+function _BackupMergeFile([string]$Path, [string]$Suffix = '.ai-bak')
 {
-    $backup = "$Path.ai-bak"
-    if ((Test-Path $Path) -and -not (Test-Path $backup)) { Copy-Item $Path $backup }
+    if (!(Test-Path -LiteralPath $Path -ErrorAction Stop)) { return }
+    $backup = "$Path$Suffix"
+    if (Test-Path -LiteralPath $backup -ErrorAction Stop) {
+        $item = Get-Item -LiteralPath $backup -Force -ErrorAction Stop
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Expected a regular backup file at $backup"
+        }
+        return
+    }
+    Copy-Item -LiteralPath $Path -Destination $backup -ErrorAction Stop
 }
 
 function _HasJsonComments([string]$Text)
@@ -379,16 +387,19 @@ function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settin
     try
     {
         $data = @{}
-        if (Test-Path $Path)
+        if (Test-Path -LiteralPath $Path -ErrorAction Stop)
         {
-            $text = Get-Content $Path -Raw
-            if ($text.Trim())
+            $text = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+            if ($text -and $text.Trim())
             {
                 if (_HasJsonComments $text)
                 {
                     return (_SetJsoncSettings -Path $Path -Text $text -Settings $Settings)
                 }
-                $data = $text | ConvertFrom-Json -AsHashtable
+                $options = @{}
+                if ($PSVersionTable.PSVersion -ge [version]'7.5') { $options.DateKind = 'String' }
+                $data = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -ErrorAction Stop @options
+                if ($data -isnot [System.Collections.IDictionary]) { throw 'Expected a JSON object' }
             }
         }
 
@@ -407,7 +418,7 @@ function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settin
 
         _BackupMergeFile $Path
         $null = New-Item -ItemType Directory -Path (Split-Path $Path) -Force
-        [System.IO.File]::WriteAllText($Path, (($data | ConvertTo-Json -Depth 20) + "`n"))
+        [System.IO.File]::WriteAllText($Path, (($data | ConvertTo-Json -Depth 100 -WarningAction Stop) + "`n"))
         $result.Changed = $true
     }
     catch
@@ -416,6 +427,101 @@ function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settin
         $result.Error = $_.Exception.Message
     }
     return $result
+}
+
+function Set-TerminalSettings([string]$Path)
+{
+    $settings = [ordered]@{}
+    $text = ''
+    if (Test-Path -LiteralPath $Path -ErrorAction Stop) {
+        $text = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+        $options = @{}
+        if ($PSVersionTable.PSVersion -ge [version]'7.5') { $options.DateKind = 'String' }
+        $settings = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -ErrorAction Stop @options
+        if ($settings -isnot [System.Collections.IDictionary]) { throw 'Expected a Terminal settings object' }
+    }
+
+    $before = ConvertTo-Json -InputObject $settings -Depth 100 -WarningAction Stop
+    # Reject unfamiliar layouts rather than replacing profiles or font details.
+    $parent = $settings
+    foreach ($key in 'profiles','defaults','font') {
+        if (!$parent.Contains($key)) { $parent[$key] = [ordered]@{} }
+        if ($parent[$key] -isnot [System.Collections.IDictionary]) { throw "Unsupported Terminal '$key' layout" }
+        $parent = $parent[$key]
+    }
+    $settings.defaultProfile = '{574e775e-4f2a-5b96-ac1e-a2962a402336}'
+    $settings.profiles.defaults = _MergeValue $settings.profiles.defaults ([ordered]@{
+        colorScheme = 'Nord'
+        cursorShape = 'filledBox'
+        font = [ordered]@{ face = 'MartianMono Nerd Font Mono'; size = 9 }
+    })
+    $azure = 'Windows.Terminal.Azure'
+    if ($null -ne $settings.disabledProfileSources -and $settings.disabledProfileSources -isnot [array]) {
+        throw 'Expected a list of disabled Terminal profile sources'
+    }
+    if ($azure -notin $settings.disabledProfileSources) {
+        $settings.disabledProfileSources = @($settings.disabledProfileSources | Where-Object { $_ }) + $azure
+    }
+    if ($null -ne $settings.profiles.list -and $settings.profiles.list -isnot [array]) {
+        throw 'Expected a Terminal profile list'
+    }
+    $settings.profiles.list = @($settings.profiles.list | Where-Object { $_ -and $_.source -ne $azure })
+    $after = ConvertTo-Json -InputObject $settings -Depth 100 -WarningAction Stop
+    if ($before -ceq $after) { return 'Current' }
+    if (_HasJsonComments $text) { throw 'Terminal settings contain comments. Edit by hand to preserve them.' }
+    _BackupMergeFile $Path '.bak'
+    $null = [IO.Directory]::CreateDirectory((Split-Path $Path))
+    [IO.File]::WriteAllText($Path, $after + "`n")
+    return 'Succeeded'
+}
+
+# Only edit unambiguous bare tables and scalar keys. Other TOML layouts can
+# define the same key without a matching line (inline tables or dotted keys).
+function _TestTomlLayout([string[]]$Lines, [string[]]$Keys)
+{
+    $tables = @{}
+    $assigned = @{}
+    $prefix = ''
+    foreach ($line in $Lines) {
+        if ($line -match '^\s*(#|$)') { continue }
+        if ($line -match '"""|\x27{3}') { throw 'Unsupported multiline TOML string' }
+        if ($line -match '^\s*\[') {
+            if ($line -cmatch '^\s*\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$') {
+                $table = $Matches[1]
+                $prefix = "$table."
+                if ($Keys -clike "$prefix*") {
+                    if ($tables[$table]) { throw "Duplicate TOML table [$table]" }
+                    $tables[$table] = $true
+                }
+                foreach ($key in $Keys) {
+                    if ($table -ceq $key -or $table.StartsWith("$key.", [StringComparison]::Ordinal)) {
+                        throw "TOML table conflicts with $key"
+                    }
+                }
+            }
+            else {
+                $root = ($line -replace '^\s*\[+\s*["'']?', '') -split '[."''\]\s]', 2
+                if ($Keys -clike "$($root[0]).*" -or $root[0] -cin $Keys) { throw "Unsupported TOML table $line" }
+                $prefix = $null
+            }
+            continue
+        }
+        if ($null -eq $prefix -or !($Keys -clike "$prefix*")) { continue }
+        if ($line -notmatch '^\s*([^=]+?)\s*=\s*(.*)$') { throw 'Unsupported multiline TOML value' }
+        $rawKey, $value = $Matches[1], $Matches[2]
+        $path = $prefix + ($rawKey -replace '[\s"'']', '')
+        # A dotted assignment defines its parent table even if the leaf is
+        # unrelated. Adding a separate [parent] header would redefine it.
+        $first = $prefix + ($path.Substring($prefix.Length) -split '\.', 2)[0]
+        if ($Keys -clike "$first.*" -or ($path -cne $first -and $first -cin $Keys)) {
+            throw "Inline or dotted assignment conflicts with $first"
+        }
+        if ($path -cnotin $Keys) { continue }
+        if ($rawKey -cnotmatch '^[A-Za-z0-9_-]+$' -or $assigned[$path] -or $value -match '^[\[{]') {
+            throw "Ambiguous TOML key $path"
+        }
+        $assigned[$path] = $true
+    }
 }
 
 function _SetTomlKey([string[]]$Lines, [string]$Table, [string]$Key, [string]$Value)
@@ -429,7 +535,7 @@ function _SetTomlKey([string[]]$Lines, [string]$Table, [string]$Key, [string]$Va
         $header = -1
         for ($i = 0; $i -lt $list.Count; $i++)
         {
-            if ($list[$i].Trim() -eq "[$Table]") { $header = $i; break }
+            if ($list[$i] -cmatch "^\s*\[$([regex]::Escape($Table))\]\s*(?:#.*)?$") { $header = $i; break }
         }
         if ($header -lt 0)
         {
@@ -450,9 +556,17 @@ function _SetTomlKey([string[]]$Lines, [string]$Table, [string]$Key, [string]$Va
 
     for ($i = $start; $i -lt $end; $i++)
     {
-        if ($list[$i] -match "^\s*$([regex]::Escape($Key))\s*=")
+        if ($list[$i] -cmatch "^\s*$([regex]::Escape($Key))\s*=")
         {
-            $list[$i] = $assignment
+            if ($list[$i] -cmatch "^\s*$([regex]::Escape($Key))\s*=\s*$([regex]::Escape($Value))\s*(?:#.*)?$") {
+                return , $list.ToArray()
+            }
+            # Keep trailing comments, including when the old color contains '#'.
+            if ($list[$i] -cmatch '^(\s*[\w-]+\s*=\s*)(?:"(?:\\.|[^"\\])*"|''[^'']*''|[^#"''\s]+)(\s*(?:#.*)?)$') {
+                $list[$i] = $Matches[1] + $Value + $Matches[2]
+            } else {
+                throw "Unsupported TOML value for $Key"
+            }
             return , $list.ToArray()
         }
     }
@@ -472,7 +586,8 @@ function Set-TomlSettings([string]$Path, [System.Collections.IDictionary]$Settin
     try
     {
         $original = @()
-        if (Test-Path $Path) { $original = @(Get-Content $Path) }
+        if (Test-Path -LiteralPath $Path -ErrorAction Stop) { $original = @(Get-Content -LiteralPath $Path -ErrorAction Stop) }
+        _TestTomlLayout $original $Settings.Keys
         $lines = $original
 
         foreach ($dotted in $Settings.Keys)
@@ -483,7 +598,7 @@ function Set-TomlSettings([string]$Path, [System.Collections.IDictionary]$Settin
         }
 
         $result.Success = $true
-        if (($lines -join "`n") -eq ($original -join "`n")) { return $result }
+        if (($lines -join "`n") -ceq ($original -join "`n")) { return $result }
 
         _BackupMergeFile $Path
         $null = New-Item -ItemType Directory -Path (Split-Path $Path) -Force
@@ -559,7 +674,7 @@ function _GetT3EnvironmentTheme($Command)
 
 function Set-T3Theme
 {
-    $result = [pscustomobject]@{ Name = 'T3 Code Nord theme'; Path = $null; Success = $false; Changed = $false; Error = $null }
+    $result = [pscustomobject]@{ Name = 'T3 Code Nord theme'; Path = $null; Success = $false; Changed = $false; Skipped = $false; Error = $null }
     $target = _GetT3ThemeTarget
     $result.Path = $target.Destination
 
@@ -567,7 +682,7 @@ function Set-T3Theme
     {
         if (-not (Test-Path -LiteralPath $target.Source)) { throw "Theme file not found: $($target.Source)" }
         $command = _GetT3ThemeCommand
-        if (-not $command) { $result.Error = 't3 CLI not installed'; return $result }
+        if (-not $command) { $result.Skipped = $true; $result.Error = 't3 CLI not installed'; return $result }
 
         $current = _GetT3EnvironmentTheme $command
         $sameFile = (Test-Path -LiteralPath $target.Destination) -and

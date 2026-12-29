@@ -16,16 +16,16 @@ function Set-Symlink {
         $existing = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
         if (Test-DotfileLink $existing $Target) {
             Write-Host "Already linked: $Path" -ForegroundColor Green
-            return
+            return 'Current'
         }
         if ($existing -and ($existing.PSIsContainer -or $existing.LinkType -or
             ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
             Write-Warning "Leaving unrelated link or directory in place: $Path"
-            return
+            return 'Skipped'
         }
         if (Get-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue) {
             Write-Warning "Skipping '$Path' to preserve existing backup '$backup'."
-            return
+            return 'Skipped'
         }
         if ($existing) {
             [IO.File]::Move($Path, $backup)
@@ -33,12 +33,14 @@ function Set-Symlink {
         }
         New-Item -ItemType SymbolicLink -Path $Path -Value $Target -ErrorAction Stop | Out-Null
         Write-Host "Linked: $Path -> $Target" -ForegroundColor Green
+        return 'Succeeded'
     } catch {
         Write-Warning "Failed to link '$Path': $_"
         if ($moved) {
             try { [IO.File]::Move($backup, $Path) }
             catch { Write-Warning "Original saved at '$backup'. Could not restore it: $_" }
         }
+        return 'Failed'
     }
 }
 

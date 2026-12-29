@@ -78,6 +78,8 @@ param(
 
     [string[]]$AppSpecs,        # for 'add': name|repo|kind[|asset glob|EXE arguments]
 
+    [switch]$PassThru,          # return one outcome per manifest entry to setup
+
     [switch]$NoInstall          # for 'add': only track the app, do not install it
 )
 
@@ -2115,7 +2117,7 @@ function _AddTrackedApp($AppName, $App, $ProxyUrl, $Config) {
     Write-Host "'$AppName' is already tracked." -ForegroundColor Yellow
     if ($NoInstall) {
         Write-Host "Tracked only - run 'gitget install $AppName'" -ForegroundColor Yellow
-        return
+        return 'Succeeded'
     }
     if ($CurrentVersion) {
         # The user says the program is already on the machine.
@@ -2124,7 +2126,7 @@ function _AddTrackedApp($AppName, $App, $ProxyUrl, $Config) {
             _SaveConfig $Config
         }
         Write-Host "$AppName already installed ($CurrentVersion)" -ForegroundColor Green
-        return
+        return 'Present'
     }
     $state = $null
     try { $state = _GetInstalledState $AppName $App }
@@ -2135,11 +2137,11 @@ function _AddTrackedApp($AppName, $App, $ProxyUrl, $Config) {
     if ($state.installed -and -not $Reinstall) {
         $shown = if ($state.version) { $state.version } else { 'version unknown' }
         Write-Host "$AppName already installed ($shown)" -ForegroundColor Green
-        return
+        return 'Present'
     }
     if ($Reinstall) { Write-Host "Reinstalling $AppName..." -ForegroundColor Yellow }
     else { Write-Host "$AppName not installed - installing it now." -ForegroundColor Yellow }
-    $null = _InstallTrackedApp $AppName $App $ProxyUrl $Config
+    if (_InstallTrackedApp $AppName $App $ProxyUrl $Config) { return 'Succeeded' }
 }
 
 function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $null, [bool]$AskAlias = $false,
@@ -2274,25 +2276,26 @@ function _AddOne($Repo, $NameOpt, $KindOpt, $ProxyUrl, $Config, $AliasOpt = $nul
 
     if ($NoInstall) {
         Write-Host "Tracked only - run 'gitget install $appName'" -ForegroundColor Yellow
-        return
+        return 'Succeeded'
     }
 
     # Install it right away, unless the program is already on the machine.
     if ($CurrentVersion) {
         Write-Host "$appName already installed ($CurrentVersion)" -ForegroundColor Green
-        return
+        return 'Present'
     }
     $state = $null
     try { $state = _GetInstalledState $appName $entry }
     catch { $state = @{ installed = $false; version = $null } }
     if ($state.installed) {
         Write-Host "$appName already installed ($($state.version))" -ForegroundColor Green
-        return
+        return 'Present'
     }
 
     $latest = _ExtractConfiguredVersion $release.tag_name $entry.release_version_regex
     if (_InstallAppPayload $appName $entry $asset $latest $ProxyUrl) {
         _SaveConfig $Config
+        return 'Succeeded'
     }
 }
 
@@ -2306,12 +2309,21 @@ function _Add {
             $spec = "$spec".Trim()
             if (-not $spec -or $spec.StartsWith('#')) { continue }
             $parts = $spec -split '\|'
-            if ($parts.Count -lt 2) {
-                Write-Host "Skipping malformed app spec: $spec" -ForegroundColor Red
-                continue
+            $detail = ''
+            try {
+                if ($parts.Count -lt 2 -or !$parts[0] -or !$parts[1]) { throw "Malformed app spec: $spec" }
+                $kind = if ($parts.Count -gt 2 -and $parts[2]) { $parts[2] } else { $null }
+                $status = _AddOne $parts[1] $parts[0] $kind $proxyUrl $config -AssetGlob $parts[3] -ExeArguments $parts[4]
+                if (!$status) { $status = 'Failed'; $detail = 'Could not complete add or install' }
             }
-            $kind = if ($parts.Count -gt 2 -and $parts[2]) { $parts[2] } else { $null }
-            _AddOne $parts[1] $parts[0] $kind $proxyUrl $config -AssetGlob $parts[3] -ExeArguments $parts[4]
+            catch {
+                $status = 'Failed'
+                $detail = $_.Exception.Message
+                Write-Host "$($parts[0]): $detail" -ForegroundColor Red
+            }
+            if ($PassThru) {
+                [pscustomobject]@{ Name = $parts[0]; Status = $status; Detail = $detail }
+            }
         }
         return
     }
@@ -2325,7 +2337,7 @@ function _Add {
 
     $proxyUrl = _ResolveProxy
     $config = _GetConfig
-    _AddOne $repo $Name $InstallType $proxyUrl $config $Alias (-not $script:PSBoundParameters.ContainsKey('Alias'))
+    $null = _AddOne $repo $Name $InstallType $proxyUrl $config $Alias (-not $script:PSBoundParameters.ContainsKey('Alias'))
 }
 
 function _Remove {

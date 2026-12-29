@@ -1,7 +1,7 @@
 param([switch]$Reset)
 
 $ErrorActionPreference = 'Stop'
-if (-not (Get-AppxPackage Microsoft.WindowsStore)) { return }
+if (-not (Get-AppxPackage Microsoft.WindowsStore)) { exit 3 }
 
 function Set-StorePreference($Values, [string]$Name) {
     # Windows PowerShell cannot write the WinRT indexer directly.
@@ -27,4 +27,5 @@ try {
     }
 } catch {
     Write-Warning "Failed to configure Microsoft Store: $_"
+    exit 1
 }

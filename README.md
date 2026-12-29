@@ -20,7 +20,7 @@ My personal Windows setup — install everything, reset everything.
     - Select **Repair Codex CLI command (WinGet)** to repair a missing or broken Codex CLI symlink after a WinGet update.
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile
-- **Setup preferences** — `registry/registry.json` is applied by setup and reverted by reset.
+- **Setup preferences** — `registry/registry.json` is applied by setup and reverted by reset. Setup turns off **Apps → Advanced app settings → Share across devices** for your account. Nearby sharing stays unchanged. Reset returns app sharing to **My devices only**.
 - **Optional tweaks** — entries in `tools/twk/managed.json` are independent of setup and reset. Use `twk -r` before removing the tools if you want to undo them. Most resets use the listed defaults even if you edited the settings manually.
   - **Reduce Windows suggestions and promoted apps** saves your original preferences on first apply. Reset restores only values that still match the tweak.
 - Some optional tweaks are based on [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). They preserve saved folder views and installed apps. The Offline Files, sharing, maps and storage tweak disables Internet Connection Sharing, which can break mobile hotspot. Service startup changes take full effect after a restart.
@@ -38,6 +38,10 @@ git clone https://github.com/jehan593/windows-config.git
 cd windows-config
 setup.bat
 ```
+
+Launch `setup.bat` normally so WinGet can install per-user packages before elevation. The elevated window summarizes both stages and lists failures, skips, warnings and required restarts. A package marked **Present** was detected locally. Use `cup` to check for updates. You can rerun setup after resolving failures.
+
+Setup preserves unrelated Windows Terminal defaults and keeps the first `settings.json.bak` when changing existing settings. Files with comments that require a Terminal edit are left for manual editing. Reset clears Terminal defaults and does not restore that backup.
 
 Undo with `reset.bat`. Reset only unlinks dotfiles that point to their expected files in this checkout. Setup skips conflicting links and existing `.bak` files.
 

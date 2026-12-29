@@ -107,26 +107,28 @@ try {
     Set-Content -LiteralPath $target -Value 'source'
     Set-Content -LiteralPath $path -Value 'original'
     Set-Content -LiteralPath "$path.bak" -Value 'older'
-    Set-Symlink $path $target
+    Assert ((Set-Symlink $path $target) -eq 'Skipped') 'Existing backup not reported as a skip'
     Remove-Symlink $path $target
     Assert ((Get-Content -LiteralPath $path) -eq 'original' -and (Get-Content -LiteralPath "$path.bak") -eq 'older') 'Overwrote a backup'
     [IO.File]::Delete("$path.bak")
     & {
         function New-Item { throw 'Simulated link creation failure' }
-        Set-Symlink $path $target
+        Assert ((Set-Symlink $path $target) -eq 'Failed') 'Link creation failure missing from setup results'
     }
     Assert ((Get-Content -LiteralPath $path) -eq 'original' -and !(Test-Path -LiteralPath "$path.bak")) 'Link failure lost the original'
 
-    Set-Symlink $path $target
+    $linkStatus = Set-Symlink $path $target
     if ((Get-Item -LiteralPath $path).LinkType -eq 'SymbolicLink') {
-        Set-Symlink $path $target
-        Set-Symlink $path "$target-other"
+        Assert ($linkStatus -eq 'Succeeded') 'New link not reported as successful'
+        Assert ((Set-Symlink $path $target) -eq 'Current') 'Existing link not detected'
+        Assert ((Set-Symlink $path "$target-other") -eq 'Skipped') 'Conflicting link not reported as skipped'
         Remove-Symlink $path "$target-other"
         Assert (Test-DotfileLink (Get-Item -LiteralPath $path) $target) 'Changed a link belonging to another target'
         Assert ((Get-Content -LiteralPath "$path.bak") -eq 'original') 'Repeat setup replaced the original'
         Remove-Symlink $path $target
         Assert ((Get-Content -LiteralPath $path) -eq 'original') 'Reset did not restore the original'
     } else {
+        Assert ($linkStatus -eq 'Failed') 'Unavailable link creation not reported'
         Assert ((Get-Content -LiteralPath $path) -eq 'original') 'Failed symlink creation lost the original'
         Write-Warning 'Real link creation unavailable. Skipped successful link and unlink tests.'
     }

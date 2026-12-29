@@ -4,6 +4,7 @@
 $ConfigPath = $env:WINDOWS_CONFIG_PATH
 # Optional programs are resolved only by the commands that use them.
 . "$ConfigPath\helpers\repo-list.ps1"
+. "$ConfigPath\helpers\packages.ps1"
 . "$ConfigPath\helpers\font-install.ps1"
 . "$ConfigPath\helpers\betterfox.ps1"
 
@@ -144,14 +145,11 @@ function _WingetAction
 
 function _WinGetSucceeded($Code, $Verb)
 {
-    if ($Code -eq 0) { return $true }
-    if ($Verb -eq 'upgrade' -and $Code -eq 0x8A15002B) { return $true }
-    if ($Verb -in 'install','upgrade' -and $Code -eq 0x8A150061) { return $true }
-    if ($Code -in @(3010, 1641, 0x8A150109, 0x8A15010B)) {
+    $outcome = Get-WinGetOutcome $Code $Verb
+    if ($outcome -eq 'Restart') {
         Write-Host "WinGet reported a required or initiated restart." -ForegroundColor Yellow
-        return $true
     }
-    return $false
+    return $outcome -ne 'Failed'
 }
 
 function _WingetUpgradePackages

@@ -1,5 +1,6 @@
 # Load profile functions without starting the shell, writing history or running updates.
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\helpers\packages.ps1"
 $path = Join-Path $PSScriptRoot '..\home\Documents\PowerShell\Microsoft.PowerShell_profile.ps1'
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$errors)
@@ -24,6 +25,7 @@ function AssertThrows($action, $message) {
     function Invoke-WebRequest { throw 'Check attempted to download' }
     function Test-Path { $true }
     function Get-Content { 'installed' }
+    function Test-MartianMonoInstallation { $true }
     $tag = 'new'
     $result = Install-MartianMonoFont -CheckOnly
     Assert ($result.Success -and !$result.UpToDate) 'Font check attempted installation'

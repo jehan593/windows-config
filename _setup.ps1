@@ -1,85 +1,63 @@
 # ==============================================================================
 # 1. WINGET PACKAGES & SELF-ELEVATION
 # ==============================================================================
-param(
-    [switch]$WingetDone
-)
+param([string]$WingetResults)
 
 $ConfigPath = $PSScriptRoot
-
 . "$ConfigPath\helpers\elevate.ps1"
 . "$ConfigPath\helpers\packages.ps1"
+. "$ConfigPath\helpers\setup.ps1"
 
-# Run the winget phase before setup elevates. Packages can install per-user,
-# while winget can request elevation itself when an individual machine-scope
-# installer needs it. The rest of setup then runs elevated for registry,
-# services, and symlink operations.
-#
-# A launch that starts elevated still runs the phase (winget cannot install
-# user-scope packages from an admin context). The relaunch passes -WingetDone
-# because 'wt new-tab' hands the tab to the running Terminal instance and so
-# does not carry this process's environment.
+$script:setupResults = [Collections.Generic.List[object]]::new()
+$colors = @{ Succeeded='Green'; Current='DarkGray'; Present='DarkGray'; Restart='Yellow'; Skipped='Yellow'; Warning='Yellow'; Failed='Red' }
+
+function Add-SetupResult($Section, $Name, $Status, $Detail = '') {
+    $script:setupResults.Add((New-SetupResult $Section $Name $Status $Detail))
+    Write-Host "[$Status] $Name $Detail" -ForegroundColor $colors[$Status]
+}
+
+# A failure is local to this operation. Native commands check their exit code
+# immediately. Actions that return nothing have completed successfully.
+function Invoke-SetupStep($Section, $Name, [scriptblock]$Action) {
+    $ErrorActionPreference = 'Stop'
+    try {
+        $status = & $Action
+        if (!$status) { $status = 'Succeeded' }
+        if ($status -isnot [string] -or !$colors.ContainsKey($status)) { throw 'Unexpected setup step result' }
+        Add-SetupResult $Section $Name $status
+    }
+    catch { Add-SetupResult $Section $Name Failed $_.Exception.Message }
+}
+
+# Install user-scope apps before elevation. A Windows Terminal tab may reuse
+# an existing environment, so carry the results on the command line.
 $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
-
-if (-not $WingetDone)
-{
-    Write-Host "`n>Winget Packages" -ForegroundColor Blue
-    if ($isAdmin)
-    {
-        Write-Host "Running elevated: user-scope packages may fail. Run setup.bat without 'Run as administrator'." -ForegroundColor Yellow
+if ($WingetResults) {
+    try {
+        foreach ($row in (ConvertFrom-WinGetReport $WingetResults)) { $script:setupResults.Add($row) }
     }
-
-    # One 'winget export' instead of a 'winget list' spawn per app. If export
-    # fails, fall back to checking each package individually.
-    $exportFile = Join-Path $env:TEMP "winget_setup_export.json"
-    $installedIds = $null
-    try
-    {
-        winget export -o $exportFile -s winget --accept-source-agreements --disable-interactivity --nowarn 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 0 -and (Test-Path $exportFile)) {
-            $packages = @((Get-Content $exportFile -Raw | ConvertFrom-Json).Sources.Packages)
-            if ($packages.Count -gt 0) { $installedIds = @($packages | ForEach-Object { $_.PackageIdentifier }) }
-        }
-    }
-    catch { $installedIds = $null }
-    Remove-Item $exportFile -Force -ErrorAction SilentlyContinue
-
-    foreach ($app in (Get-WingetApps))
-    {
-        Write-Host "`n--- $app ---" -ForegroundColor DarkGray
-        if ($installedIds) {
-            $installed = $app -in $installedIds
-        } else {
-            $installed = winget list --id $app --source winget --exact 2>$null | Select-String -Pattern $app
-        }
-
-        if ($installed) {
-            Write-Host "Already installed: $app" -ForegroundColor Green
-        } else {
-            winget install --id $app --exact --source winget --silent --accept-package-agreements --accept-source-agreements
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "Installed: $app" -ForegroundColor Green
-            } else {
-                Write-Host "Failed to install $app (winget exit code $LASTEXITCODE)" -ForegroundColor Red
-            }
-        }
+    catch {
+        Write-Host "Cannot read the previous WinGet results. $_" -ForegroundColor Red
+        exit 1
     }
 }
-
-if (-not $isAdmin)
-{
-    Write-Host "`nContinuing setup in an elevated window..." -ForegroundColor Gray
+else {
+    Write-Host '>WinGet Packages' -ForegroundColor Blue
+    if ($isAdmin) {
+        Write-Warning "Running elevated. User-scope packages may fail. Launch setup.bat normally."
+    }
+    Invoke-SetupWinGet | ForEach-Object { Add-SetupResult $_.Section $_.Name $_.Status $_.Detail }
+    $WingetResults = ConvertTo-WinGetReport $script:setupResults
 }
 
-try
-{
-    Assert-Elevated -ScriptPath $PSCommandPath -Title "Setup" -Arguments @("-WingetDone")
+try {
+    if (!$isAdmin) { Write-Host 'Continuing setup in an elevated window...' -ForegroundColor Gray }
+    Assert-Elevated -ScriptPath $PSCommandPath -Title 'Setup' -Arguments @('-WingetResults', $WingetResults)
 }
-catch
-{
-    Write-Host "Elevation failed or was cancelled; setup stopped." -ForegroundColor Yellow
+catch {
+    Write-Host "Elevation failed or was cancelled. Setup stopped. $_" -ForegroundColor Red
     exit 1
 }
 
@@ -116,7 +94,7 @@ $dism = "$env:SystemRoot\System32\dism.exe"
 Write-Host "Checking installed Windows capabilities..." -ForegroundColor Gray
 $inventory = & $dism /English /Online /Get-Capabilities
 if ($LASTEXITCODE -ne 0 -or -not ($inventory -match '^Capability Identity : ')) {
-    Write-Warning "DISM could not list capabilities (exit $LASTEXITCODE). See $env:SystemRoot\Logs\DISM\dism.log"
+    Add-SetupResult Features 'DISM inventory' Failed "Cannot list capabilities (exit $LASTEXITCODE)"
 }
 else {
     $found = $false
@@ -130,165 +108,87 @@ else {
         $found = $true
         Write-Host "Removing $id..." -ForegroundColor Yellow
         & $dism /English /Online /Remove-Capability "/CapabilityName:$name" /NoRestart
-        if ($LASTEXITCODE -eq 3010) { Write-Warning "Restart required for $id" }
-        elseif ($LASTEXITCODE -ne 0) { Write-Warning "DISM failed to remove $id (exit $LASTEXITCODE)" }
+        if ($LASTEXITCODE -eq 3010) { Add-SetupResult Features $id Restart }
+        elseif ($LASTEXITCODE -ne 0) { Add-SetupResult Features $id Failed "DISM exit $LASTEXITCODE" }
+        else { Add-SetupResult Features $id Succeeded }
     }
-    if (!$found) { Write-Host "All selected features already absent." -ForegroundColor Green }
+    if (!$found) { Add-SetupResult Features 'Selected features absent' Current }
 }
 
 Write-Host "`n>PowerShell Modules" -ForegroundColor Blue
 
-# Latest versions come from one batched Find-Module call for all installed
-# modules instead of one gallery negotiation per module. Updates go through
-# Install-Module directly - Update-Module would re-query the gallery a second
-# time per module before touching anything.
-$installedModules = @{}
-foreach ($module in (Get-PsModules))
-{
-    $installedModules[$module] = Get-Module -ListAvailable -Name $module | Sort-Object Version -Descending | Select-Object -First 1
-}
+Invoke-SetupModules | ForEach-Object { Add-SetupResult $_.Section $_.Name $_.Status $_.Detail }
 
-$checkedNames   = @($installedModules.Keys | Where-Object { $installedModules[$_] })
-$latestModules  = @{}
-$updateCheckFailed = $false
-$updateCheckError  = $null
-if ($checkedNames.Count -gt 0)
-{
-    try
-    {
-        $found = Find-Module -Name $checkedNames -ErrorAction Stop
-        foreach ($entry in @($found)) { $latestModules[$entry.Name] = $entry.Version }
-    }
-    catch
-    {
-        $updateCheckFailed = $true
-        $updateCheckError  = $_.Exception.Message
-    }
-}
-
-foreach ($module in (Get-PsModules))
-{
-    Write-Host "`n--- $module ---" -ForegroundColor DarkGray
-
-    $installed = $installedModules[$module]
-
-    if ($installed)
-    {
-        if ($updateCheckFailed)
-        {
-            Write-Host "Could not check for updates ($updateCheckError). Keeping installed v$($installed.Version)." -ForegroundColor Yellow
-            continue
-        }
-
-        try
-        {
-            $latest = $latestModules[$module]
-            if ($latest -and $latest -gt $installed.Version)
-            {
-                Write-Host "Updating: $module (v$($installed.Version) -> v$($latest))" -ForegroundColor Yellow
-                Install-Module -Name $module -Force -Scope CurrentUser -AllowClobber -AcceptLicense -SkipPublisherCheck -ErrorAction Stop
-                Write-Host "Updated: $module to v$($latest)" -ForegroundColor Green
-            }
-            else
-            {
-                Write-Host "Already installed and up to date: $module (v$($installed.Version))" -ForegroundColor Green
-            }
-        }
-        catch
-        {
-            Write-Host "Could not check for updates ($($_.Exception.Message)). Keeping installed v$($installed.Version)." -ForegroundColor Yellow
-        }
-        continue
-    }
-
-    try
-    {
-        Install-Module -Name $module -Force -Scope CurrentUser -AllowClobber -AcceptLicense -SkipPublisherCheck -ErrorAction Stop
-        Write-Host "Installed: $module" -ForegroundColor Green
-    }
-    catch
-    {
-        Write-Host "$($_.Exception.Message)" -ForegroundColor Red
-    }
-}
-
-try
-{
+Invoke-SetupStep Modules 'Terminal-Icons Nord theme' {
     Import-Module Terminal-Icons -ErrorAction Stop
     $nordThemePath = "$ConfigPath\data\ps-modules\Terminal-Icons\nord.psd1"
-    Add-TerminalIconsColorTheme -Path $nordThemePath -Force
+    $wanted = Import-PowerShellDataFile -LiteralPath $nordThemePath
+    $current = (Get-TerminalIconsTheme).Color
+    if ($current.Name -eq 'Nord' -and (_ValueMatches $current.Types $wanted.Types)) { return 'Current' }
+    Add-TerminalIconsColorTheme -LiteralPath $nordThemePath -Force
     Set-TerminalIconsTheme -ColorTheme 'Nord'
-    Write-Host "Terminal-Icons configured with Nord theme" -ForegroundColor Green
-}
-catch
-{
-    Write-Host "$($_.Exception.Message)" -ForegroundColor Red
 }
 
 # ==============================================================================
 # 4. DOTFILES & CONFIG LINKING
 # ==============================================================================
-
 . "$ConfigPath\helpers\dotfiles.ps1"
-
-$HomeSourceRoot = Join-Path $ConfigPath "home"
-
+$HomeSourceRoot = Join-Path $ConfigPath 'home'
 Write-Host "`n>Linking Files to Home Directory..." -ForegroundColor Blue
-foreach ($item in (Get-ChildItem -Path $HomeSourceRoot -Recurse -File)) {
-    $relativePath = $item.FullName.Substring($HomeSourceRoot.Length + 1)
-    $destPath = Join-Path $HOME $relativePath
-    Set-Symlink -Path $destPath -Target $item.FullName
+try {
+    foreach ($item in (Get-ChildItem -LiteralPath $HomeSourceRoot -Recurse -File -ErrorAction Stop)) {
+        $relativePath = $item.FullName.Substring($HomeSourceRoot.Length + 1)
+        $destPath = Join-Path $HOME $relativePath
+        $status = Set-Symlink -Path $destPath -Target $item.FullName
+        $script:setupResults.Add((New-SetupResult Dotfiles $relativePath $status))
+    }
 }
+catch { Add-SetupResult Dotfiles 'Home files' Failed $_.Exception.Message }
 
 function Set-RegistryValues {
     param([string]$RegPath, [array]$Values)
 
     try {
-        # New-Item -Force on a path that already exists wipes ALL of that key's
-        # existing values and subkeys - only call it when the key is genuinely new.
-        if (-not (Test-Path $RegPath)) {
+        # Never recreate an existing registry key with -Force.
+        if (!(Test-Path -LiteralPath $RegPath -ErrorAction Stop)) {
             New-Item -Path $RegPath -Force -ErrorAction Stop | Out-Null
         }
-
-        $failed = $false
+        $key = Get-Item -LiteralPath $RegPath -ErrorAction Stop
+        $names = $key.GetValueNames()
         foreach ($entry in $Values) {
+            $label = "$RegPath\$($entry.name)"
             try {
-                $propType, $propValue = ConvertTo-RegistryTypedValue -Type $entry.type -RawValue $entry.value -EntryName $entry.name
-
-                # The unnamed default value requires Set-Item.
-                if ($entry.name -eq '(Default)') {
-                    Set-Item -Path $RegPath -Value $propValue -ErrorAction Stop | Out-Null
-                } else {
-                    New-ItemProperty -Path $RegPath -Name $entry.name -Value $propValue -PropertyType $propType -Force -ErrorAction Stop | Out-Null
+                $type, $value = ConvertTo-RegistryTypedValue -Type $entry.type -RawValue $entry.value -EntryName $entry.name
+                $name = if ($entry.name -eq '(Default)') { '' } else { $entry.name }
+                if ($name -in $names -and $key.GetValueKind($name).ToString() -eq $type -and
+                    [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($key.GetValue($name), $value)) {
+                    $script:setupResults.Add((New-SetupResult Registry $label Current))
+                    continue
                 }
+                if ($name -eq '') {
+                    Set-Item -LiteralPath $RegPath -Value $value -ErrorAction Stop | Out-Null
+                } else {
+                    New-ItemProperty -LiteralPath $RegPath -Name $name -Value $value -PropertyType $type -Force -ErrorAction Stop | Out-Null
+                }
+                Add-SetupResult Registry $label Succeeded
             }
-            catch {
-                $failed = $true
-                Write-Warning "Failed to set $RegPath\$($entry.name): $($_.Exception.Message)"
-            }
+            catch { Add-SetupResult Registry $label Failed $_.Exception.Message }
         }
-        if (!$failed) { Write-Host "Registry values applied to: $RegPath" -ForegroundColor Green }
     }
-    catch {
-        Write-Host "Failed to apply registry values to ${RegPath}: $($_.Exception.Message)" -ForegroundColor Red
-    }
+    catch { Add-SetupResult Registry $RegPath Failed $_.Exception.Message }
 }
-
-$RegistryFile = Join-Path $ConfigPath "registry\registry.json"
-$RegistryData = Get-Content $RegistryFile -Raw | ConvertFrom-Json
-$RegistryHives = @('HKLM', 'HKCU')
 
 Write-Host "`n> Applying Registry Values" -ForegroundColor Blue
-
-foreach ($hive in $RegistryHives) {
-    $entries = $RegistryData.$hive
-    if (-not $entries) { continue }
-
-    foreach ($entry in $entries) {
-        $regPath = "${hive}:\$($entry.path)"
-        Set-RegistryValues -RegPath $regPath -Values $entry.values
+try {
+    $registryData = Get-Content -LiteralPath "$ConfigPath\registry\registry.json" -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    foreach ($hive in 'HKLM','HKCU') {
+        if (!$registryData.$hive) { throw "Missing $hive registry entries" }
+        foreach ($entry in $registryData.$hive) {
+            Set-RegistryValues -RegPath "${hive}:\$($entry.path)" -Values $entry.values
+        }
     }
 }
+catch { Add-SetupResult Registry 'registry.json' Failed $_.Exception.Message }
 
 # Delivery Optimization stores the peer sharing toggle under Network Service.
 Set-RegistryValues -RegPath 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Values @(
@@ -296,263 +196,174 @@ Set-RegistryValues -RegPath 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Wi
 )
 
 # Interface type 71 is Wi-Fi. Windows rejects unsupported adapters and policy-blocked changes.
-foreach ($adapter in Get-NetAdapter -Physical | Where-Object InterfaceType -eq 71) {
-    netsh.exe wlan set randomization enabled=yes "interface=$($adapter.Name)" | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Could not enable random hardware addresses on $($adapter.Name)."
+try {
+    foreach ($adapter in Get-NetAdapter -Physical -ErrorAction Stop | Where-Object InterfaceType -eq 71) {
+        netsh.exe wlan set randomization enabled=yes "interface=$($adapter.Name)" | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Add-SetupResult Windows $adapter.Name Warning 'Random hardware addresses unavailable'
+        } else { Add-SetupResult Windows $adapter.Name Succeeded 'Random hardware addresses enabled' }
     }
 }
+catch { Add-SetupResult Windows 'Wi-Fi randomization' Warning $_.Exception.Message }
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1"
+Invoke-SetupStep Windows 'Store preferences' {
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-store-settings.ps1" | Out-Host
+    if ($LASTEXITCODE -eq 3) { return 'Skipped' }
+    if ($LASTEXITCODE -ne 0) { throw "Store helper exited with $LASTEXITCODE" }
+}
+Invoke-SetupStep Windows 'Defender sample submission' {
+    if ((Get-MpPreference).SubmitSamplesConsent -eq 2) { return 'Current' }
+    Set-MpPreference -SubmitSamplesConsent 2
+}
 
-Set-MpPreference -SubmitSamplesConsent 2
-
-# Add Settings beside Power without replacing other Start folder shortcuts.
-$startKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start'
-$places = [byte[]](Get-ItemProperty $startKey -ErrorAction SilentlyContinue).VisiblePlaces
-$settingsId = ([guid]'52730886-51AA-4243-9F7B-2776584659D4').ToByteArray()
-if (-not $places -or -not [Convert]::ToHexString($places).Contains([Convert]::ToHexString($settingsId))) {
+Invoke-SetupStep Windows 'Start Settings shortcut' {
+    $startKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start'
+    $places = [byte[]](Get-ItemProperty $startKey).VisiblePlaces
+    $settingsId = ([guid]'52730886-51AA-4243-9F7B-2776584659D4').ToByteArray()
+    if ($places -and [Convert]::ToHexString($places).Contains([Convert]::ToHexString($settingsId))) { return 'Current' }
     New-ItemProperty $startKey -Name VisiblePlaces -PropertyType Binary -Value ([byte[]]($places + $settingsId)) -Force | Out-Null
 }
 
-foreach ($desktop in [Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('CommonDesktopDirectory')) {
-    if (!$desktop) { continue }
-    $shortcut = Join-Path $desktop 'Microsoft Edge.lnk'
-    if (Test-Path -LiteralPath $shortcut -PathType Leaf) {
-        Remove-Item -LiteralPath $shortcut -Force
+Invoke-SetupStep Windows 'Edge shortcuts' {
+    foreach ($desktop in [Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('CommonDesktopDirectory')) {
+        if (!$desktop) { continue }
+        $shortcut = Join-Path $desktop 'Microsoft Edge.lnk'
+        if (Test-Path -LiteralPath $shortcut -PathType Leaf) { Remove-Item -LiteralPath $shortcut -Force }
     }
 }
 
-# Show Windows Security and both registered forms of Safely Remove Hardware.
-Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue |
-    Where-Object {
-        $exe = $_.GetValue('ExecutablePath')
-        $exe -like '*\SecurityHealthSystray.exe' -or
-            ($exe -like '*\explorer.exe' -and ($_.GetValue('IconGuid') -eq '{7820AE78-23E3-4229-82C1-E41CB67D5B9C}' -or $_.GetValue('UID') -eq 1124))
-    } |
-    ForEach-Object { Set-ItemProperty -LiteralPath $_.PSPath -Name IsPromoted -Type DWord -Value 1 }
+Invoke-SetupStep Windows 'Notification icons' {
+    Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' |
+        Where-Object {
+            $exe = $_.GetValue('ExecutablePath')
+            $_.GetValue('IsPromoted') -ne 1 -and (
+                $exe -like '*\SecurityHealthSystray.exe' -or
+                ($exe -like '*\explorer.exe' -and ($_.GetValue('IconGuid') -eq '{7820AE78-23E3-4229-82C1-E41CB67D5B9C}' -or $_.GetValue('UID') -eq 1124)))
+        } |
+        ForEach-Object { Set-ItemProperty -LiteralPath $_.PSPath -Name IsPromoted -Type DWord -Value 1 }
+}
 
-$apps = (New-Object -ComObject Shell.Application).Namespace('shell:AppsFolder')
-foreach ($app in $apps.Items()) {
-    if ($app.Name -in 'Microsoft Store', 'Copilot', 'Microsoft Copilot', 'Microsoft Edge', 'Outlook', 'Outlook (new)', 'Outlook (classic)', 'Microsoft Outlook') {
-        $app.Verbs() | Where-Object { $_.Name.Replace('&', '') -eq 'Unpin from taskbar' } |
-            ForEach-Object { $_.DoIt() }
+Invoke-SetupStep Windows 'Taskbar pins' {
+    $apps = (New-Object -ComObject Shell.Application).Namespace('shell:AppsFolder')
+    foreach ($app in $apps.Items()) {
+        if ($app.Name -in 'Microsoft Store', 'Copilot', 'Microsoft Copilot', 'Microsoft Edge', 'Outlook', 'Outlook (new)', 'Outlook (classic)', 'Microsoft Outlook') {
+            $app.Verbs() | Where-Object { $_.Name.Replace('&', '') -eq 'Unpin from taskbar' } |
+                ForEach-Object { $null = $_.DoIt() }
+        }
     }
 }
 
 Write-Host "`n> Applying Config Merges" -ForegroundColor Blue
-
-foreach ($result in (Set-Settings)) {
-    if (-not $result.Success) { Write-Host "$($result.Name): $($result.Error)" -ForegroundColor Red }
-    elseif ($result.Changed) { Write-Host "Updated $($result.Name): $($result.Path)" -ForegroundColor Green }
-    else { Write-Host "Already set: $($result.Name)" -ForegroundColor Green }
+foreach ($result in @(Set-Settings; Set-T3Theme)) {
+    if ($result.Skipped) { Add-SetupResult Configuration $result.Name Skipped $result.Error }
+    elseif (!$result.Success) { Add-SetupResult Configuration $result.Name Failed $result.Error }
+    elseif ($result.Changed) { Add-SetupResult Configuration $result.Name Succeeded $result.Path }
+    else { Add-SetupResult Configuration $result.Name Current }
 }
-
-$t3ThemeResult = Set-T3Theme
-if (-not $t3ThemeResult.Success) { Write-Host "$($t3ThemeResult.Name): $($t3ThemeResult.Error)" -ForegroundColor Red }
-elseif ($t3ThemeResult.Changed) { Write-Host "Set $($t3ThemeResult.Name): $($t3ThemeResult.Path)" -ForegroundColor Green }
-else { Write-Host "Already set: $($t3ThemeResult.Name)" -ForegroundColor Green }
 
 # ==============================================================================
 # 5. ASSETS & THEMING
 # ==============================================================================
 Write-Host "`n> Installing Martian Mono Nerd Font" -ForegroundColor Blue
-
-$fontResult = Install-MartianMonoFont
-if (-not $fontResult.Success) {
-    Write-Host "Font installation failed: $($fontResult.Error)" -ForegroundColor Red
+$fontResult = Install-MartianMonoFont -Update
+if (!$fontResult.Success) {
+    Add-SetupResult Fonts 'Martian Mono' Failed $fontResult.Error
 }
-elseif ($fontResult.UpToDate) {
-    Write-Host "Font already up to date." -ForegroundColor Green
-}
+elseif ($fontResult.UpToDate) { Add-SetupResult Fonts 'Martian Mono' Current }
 else {
-    foreach ($name in $fontResult.Installed)     { Write-Host "Installed: $name" -ForegroundColor Gray }
-    foreach ($name in $fontResult.Updated)       { Write-Host "Updated: $name" -ForegroundColor Gray }
-    foreach ($name in $fontResult.SkippedInUse)  { Write-Host "In use, skipped: $name" -ForegroundColor Yellow }
-    if ($fontResult.RebootCleanup.Count -gt 0)   { Write-Host "Old copies pending deletion at next reboot." -ForegroundColor Yellow }
-    Write-Host "Font setup complete." -ForegroundColor Green
+    $detail = "$($fontResult.Installed.Count) installed, $($fontResult.Updated.Count) updated"
+    if ($fontResult.RebootCleanup.Count) { Add-SetupResult Fonts 'Martian Mono' Restart "$detail. Old copies pending deletion" }
+    else { Add-SetupResult Fonts 'Martian Mono' Succeeded $detail }
 }
 
-Write-Host "`n> Windows Terminal Nord Theme" -ForegroundColor Blue
-
-$nordJson = Join-Path $PSScriptRoot "data\Windows-Terminal\nord.json"
-$wtFragmentPath = "$env:LOCALAPPDATA\Microsoft\Windows Terminal\Fragments\nord"
-
-try {
-    New-Item -ItemType Directory -Path $wtFragmentPath -Force | Out-Null
-    Copy-Item -Path $nordJson -Destination (Join-Path $wtFragmentPath "nord.json") -Force -ErrorAction Stop
-    Write-Host "Nord theme fragment deployed" -ForegroundColor Green
-}
-catch {
-    Write-Host "Failed to deploy Nord theme fragment: $($_.Exception.Message)" -ForegroundColor Red
+Invoke-SetupStep Terminal 'Nord theme fragment' {
+    $nordJson = Join-Path $ConfigPath 'data\Windows-Terminal\nord.json'
+    $fragment = "$env:LOCALAPPDATA\Microsoft\Windows Terminal\Fragments\nord\nord.json"
+    if ((Test-Path -LiteralPath $fragment) -and (Get-FileHash -LiteralPath $fragment).Hash -eq (Get-FileHash -LiteralPath $nordJson).Hash) {
+        return 'Current'
+    }
+    $null = [IO.Directory]::CreateDirectory((Split-Path $fragment))
+    Copy-Item -LiteralPath $nordJson -Destination $fragment -Force
 }
 
 Write-Host "`n> Cloning Repos" -ForegroundColor Blue
-
 foreach ($entry in (Get-RepoList)) {
     $repo = Get-RepoEntry $entry
-    $repoPath = $repo.Path
-    $displayPath = $repo.DisplayPath
-
-    if (Test-Path (Join-Path $repoPath ".git")) {
-        Write-Host "$($repo.Name) already cloned at $displayPath" -ForegroundColor Green
-    }
-    elseif (Test-Path $repoPath) {
-        Write-Host "Destination $displayPath already exists, skipping $($repo.Name)" -ForegroundColor Yellow
-    }
-    else {
-        Write-Host "Cloning $($repo.Name)..." -ForegroundColor Yellow
-        git clone --depth 1 $repo.Url $repoPath
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "Cloned $($repo.Name) to $displayPath" -ForegroundColor Green
-        }
-        else {
-            Write-Host "Failed to clone $($repo.Url)" -ForegroundColor Red
-        }
+    Invoke-SetupStep Repositories $repo.DisplayPath {
+        if (Test-Path -LiteralPath (Join-Path $repo.Path '.git')) { return 'Present' }
+        if (Test-Path -LiteralPath $repo.Path) { return 'Skipped' }
+        git clone --depth 1 $repo.Url $repo.Path | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "git clone exited with $LASTEXITCODE" }
     }
 }
 
-# ==============================================================================
-# 5.5. WALLPAPER SLIDESHOW
-# ==============================================================================
 Write-Host "`n> Wallpaper Slideshow" -ForegroundColor Blue
-
-try {
-    $wallpaperDir = Join-Path $HOME 'Pictures\my-wallpapers'
-    $images = Get-ChildItem -LiteralPath $wallpaperDir -File -ErrorAction Stop |
+$wallpaperDir = Join-Path $HOME 'Pictures\my-wallpapers'
+Invoke-SetupStep Personalization 'Wallpaper slideshow' {
+    $images = Get-ChildItem -LiteralPath $wallpaperDir -File |
         Where-Object { $_.Extension -in '.jpg', '.jpeg', '.png', '.bmp' }
-    if (-not $images) { throw "No images found in $wallpaperDir" }
-
-    Add-Type -Path "$ConfigPath\helpers\WallpaperSlideshow.cs" -ErrorAction Stop
+    if (!$images) { throw "No images found in $wallpaperDir" }
+    Add-Type -Path "$ConfigPath\helpers\WallpaperSlideshow.cs"
     [WallpaperSlideshow]::SetFolder($wallpaperDir, 600000)
-    Write-Host "Wallpaper slideshow configured: $wallpaperDir (10 min interval)" -ForegroundColor Green
 }
-catch {
-    Write-Warning "Failed to configure wallpaper slideshow: $($_.Exception.Message)"
+Invoke-SetupStep Personalization 'Lock screen' {
+    # Windows PowerShell supplies the WinRT projection.
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-lock-screen.ps1" "$wallpaperDir\lock_screen" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Lock screen helper exited with $LASTEXITCODE" }
 }
-
-# Windows PowerShell provides the WinRT projection used by LockScreen.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ConfigPath\helpers\set-lock-screen.ps1" "$wallpaperDir\lock_screen"
-if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to set lock screen picture." }
-
-try {
+Invoke-SetupStep Personalization 'Account picture' {
     $picture = & "$ConfigPath\helpers\set-account-picture.ps1" "$wallpaperDir\win7-account-pictures"
-    Write-Host "Account picture: $picture" -ForegroundColor Green
-}
-catch {
-    Write-Warning "Failed to set account picture: $($_.Exception.Message)"
+    Write-Host "Account picture: $picture" -ForegroundColor Gray
 }
 
-# ==============================================================================
-# 6. TOOLS & SCRIPTS
-# ==============================================================================
+# One GitGet invocation shares the manifest's API session.
 . "$ConfigPath\helpers\gitget-apps.ps1"
-
-Write-Host "`n>Gitget Tools" -ForegroundColor Blue
-
-# One invocation tracks and installs the whole manifest: the tool is parsed
-# once and shares its GitHub session, instead of a 'gitget add' per app.
+Write-Host "`n> GitGet Tools" -ForegroundColor Blue
 $gitgetAppSpecs = @(Get-GitgetApps)
-if ($gitgetAppSpecs.Count -gt 0) {
-    & "$ConfigPath\tools\gitget.ps1" add -AppSpecs $gitgetAppSpecs
-}
-
-
-Write-Host "`n>Windows Terminal Configuration" -ForegroundColor Blue
-
-try
-{
-    $wtSettingsPath = "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json"
-    $wtDir          = Split-Path $wtSettingsPath
-    New-Item -ItemType Directory -Path $wtDir -Force | Out-Null
-
-    $pwsh7Guid      = "{574e775e-4f2a-5b96-ac1e-a2962a402336}"
-    $targetDefaults = [PSCustomObject]@{ colorScheme = "Nord"; cursorShape = "filledBox"; font = [PSCustomObject]@{ face = "MartianMono Nerd Font Mono"; size = 9 } }
-
-    if (-not (Test-Path $wtSettingsPath))
-    {
-        $settings = [PSCustomObject]@{
-            defaultProfile = $pwsh7Guid
-            profiles       = [PSCustomObject]@{ defaults = $targetDefaults; list = @() }
-        }
+if ($gitgetAppSpecs.Count) {
+    try {
+        $results = @(& "$ConfigPath\tools\gitget.ps1" add -AppSpecs $gitgetAppSpecs -PassThru)
+        if ($results.Count -ne $gitgetAppSpecs.Count) { throw 'Incomplete GitGet results' }
+        foreach ($result in $results) { Add-SetupResult GitGet $result.Name $result.Status $result.Detail }
     }
-    else
-    {
-        Copy-Item $wtSettingsPath "$wtSettingsPath.bak" -Force -ErrorAction Stop
-        $settings = Get-Content $wtSettingsPath -Raw | ConvertFrom-Json
-        $settings.profiles | Add-Member -NotePropertyName "defaults" -NotePropertyValue $targetDefaults -Force
-        $settings | Add-Member -NotePropertyName "defaultProfile" -NotePropertyValue $pwsh7Guid -Force
-    }
-
-    $azure = 'Windows.Terminal.Azure'
-    $sources = @($settings.disabledProfileSources | Where-Object { $_ -and $_ -ne $azure }) + $azure
-    $settings | Add-Member -NotePropertyName disabledProfileSources -NotePropertyValue $sources -Force
-    $settings.profiles.list = @($settings.profiles.list | Where-Object { $_.source -ne $azure })
-    $settings | ConvertTo-Json -Depth 20 | Set-Content $wtSettingsPath -Encoding UTF8 -ErrorAction Stop
-    Write-Host "Windows Terminal settings updated" -ForegroundColor Green
-}
-catch
-{
-    Write-Host "Failed to update Windows Terminal settings: $_" -ForegroundColor Red
+    catch { Add-SetupResult GitGet 'App manifest' Failed $_.Exception.Message }
 }
 
-# ==============================================================================
-# 6.5. ENV VARIABLES
-# ==============================================================================
-Write-Host "`n>Environment Variables" -ForegroundColor Blue
+Invoke-SetupStep Terminal 'Windows Terminal settings' {
+    Set-TerminalSettings "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json"
+}
 
-try
-{
+Invoke-SetupStep Windows 'WINDOWS_CONFIG_PATH' {
     $env:WINDOWS_CONFIG_PATH = $ConfigPath
-    [System.Environment]::SetEnvironmentVariable("WINDOWS_CONFIG_PATH", $ConfigPath, [System.EnvironmentVariableTarget]::Machine)
-    Write-Host "WINDOWS_CONFIG_PATH set to: $ConfigPath" -ForegroundColor Green
-}
-catch
-{
-    Write-Host "Failed to commit global Machine environment variable: $_" -ForegroundColor Red
+    if ([Environment]::GetEnvironmentVariable('WINDOWS_CONFIG_PATH', 'Machine') -eq $ConfigPath) { return 'Current' }
+    [Environment]::SetEnvironmentVariable('WINDOWS_CONFIG_PATH', $ConfigPath, 'Machine')
 }
 
-# ==============================================================================
-# 7. FINALIZATION
-# ==============================================================================
-Write-Host "`n>Execution Policy Validation" -ForegroundColor Blue
-
-$effectivePolicy = Get-ExecutionPolicy -Scope CurrentUser
-
-if ($effectivePolicy -in @('Bypass', 'Unrestricted', 'RemoteSigned'))
-{
-    Write-Host "Execution policy is already sufficient for CurrentUser ($effectivePolicy)" -ForegroundColor Green
-}
-else
-{
-    # A higher-precedence policy scope can make Set-ExecutionPolicy report an
-    # error even though the CurrentUser value is written, so judge the result
-    # instead of the exception.
-    try { Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction Stop }
+Invoke-SetupStep Windows 'CurrentUser execution policy' {
+    $allowed = 'Bypass','Unrestricted','RemoteSigned'
+    if ((Get-ExecutionPolicy -Scope CurrentUser) -in $allowed) { return 'Current' }
+    # A higher-precedence scope can raise an error even when the value was saved.
+    try { Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction Stop }
     catch { }
-
-    $effectivePolicy = Get-ExecutionPolicy -Scope CurrentUser
-    if ($effectivePolicy -in @('Bypass', 'Unrestricted', 'RemoteSigned'))
-    {
-        Write-Host "Execution policy set to $effectivePolicy (CurrentUser)" -ForegroundColor Green
-    }
-    else
-    {
-        Write-Host "Execution policy not applied (CurrentUser: $effectivePolicy)" -ForegroundColor Yellow
-    }
+    if ((Get-ExecutionPolicy -Scope CurrentUser) -notin $allowed) { throw 'Could not set RemoteSigned' }
 }
 
 # ==============================================================================
 # COMPLETION REPORT
 # ==============================================================================
-Write-Host ""
-Write-Host " ┌──────────────────────────────────────────┐" -ForegroundColor Cyan
-Write-Host " │              SETUP COMPLETE              │" -ForegroundColor Cyan
-Write-Host " └──────────────────────────────────────────┘" -ForegroundColor Cyan
-Write-Host ""
-Write-Host " • Repos cloned to: $(@(Get-RepoList | ForEach-Object { (Get-RepoEntry $_).Dest -replace [regex]::Escape($HOME), '~' } | Sort-Object -Unique) -join ', ')" -ForegroundColor Gray
-Write-Host " • Please restart your terminal application to apply active PATH environment changes." -ForegroundColor Gray
-Write-Host " • Restart Explorer or sign out and sign back in to apply some registry tweaks." -ForegroundColor Gray
-Write-Host ""
+$summary = Get-SetupSummary $script:setupResults
+Write-Host ''
+if ($summary.Failures) { Write-Host "SETUP FINISHED WITH ERRORS ($($summary.Failures) failed)" -ForegroundColor Red }
+elseif ($summary.Issues.Count) { Write-Host 'SETUP FINISHED WITH NOTES' -ForegroundColor Yellow }
+else { Write-Host 'SETUP COMPLETE' -ForegroundColor Green }
 
+foreach ($line in $summary.Lines) { Write-Host "  $line" }
+foreach ($issue in $summary.Issues) {
+    Write-Host "  [$($issue.Status)] $($issue.Section) / $($issue.Name) $($issue.Detail)" -ForegroundColor $colors[$issue.Status]
+}
+Write-Host ''
+Write-Host 'Restart your terminal to pick up PATH changes.' -ForegroundColor Gray
+Write-Host 'Restart Explorer or sign out and back in to apply some registry tweaks.' -ForegroundColor Gray
 Pause
+if ($summary.Failures) { exit 1 }
+exit 0
