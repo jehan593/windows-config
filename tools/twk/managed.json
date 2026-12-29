@@ -69,10 +69,11 @@
     "id": "WindowsAI",
     "name": "Disable Windows AI features and Recall",
     "preview": [
-      "Block new Recall snapshots and disable Notepad AI features.",
+      "Block new Recall snapshots and delete any saved snapshots. Disable Notepad AI features.",
+      "Disable Image Creator, Cocreator and Generative Fill in Paint. Leave background removal and Generative Erase unchanged.",
       "Disable Windows AI Components Host at startup. Restart if running. Keep installed packages and app permissions unchanged."
     ],
-    "resetPreview": "Remove the Recall and Notepad AI policies. Set Windows AI Components Host to Manual.",
+    "resetPreview": "Remove the Recall, Notepad and Paint AI policies. Set Windows AI Components Host to Manual. Deleted snapshots cannot be restored.",
     "services": [
       { "name": "WSAIFabricSvc", "start": "Disabled", "default": "Manual" }
     ],
@@ -87,6 +88,14 @@
         "path": "HKLM:\\SOFTWARE\\Policies\\WindowsNotepad",
         "values": [
           { "name": "DisableAIFeatures", "type": "DWord", "value": 1 }
+        ]
+      },
+      {
+        "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+        "values": [
+          { "name": "DisableImageCreator", "type": "DWord", "value": 1 },
+          { "name": "DisableCocreator", "type": "DWord", "value": 1 },
+          { "name": "DisableGenerativeFill", "type": "DWord", "value": 1 }
         ]
       }
     ]
@@ -274,8 +283,12 @@
   {
     "id": "BravePolicies",
     "name": "Apply Brave policies",
-    "preview": ["Brave will disable Leo, AI tools, Rewards, Wallet, VPN, Tor, News, Talk and Playlist.", "Disable Web Discovery, Wayback Machine and Shopping List.", "Limit reporting, surveys, promotions and default browser prompts. Install Nord."],
-    "resetPreview": "Remove Brave feature, reporting, promotion and Nord theme policies.",
+    "preview": [
+      "Disable Leo and local AI features, including semantic history search and its model download.",
+      "Disable Rewards, Wallet, VPN, Tor, News, Talk, Playlist, Web Discovery, Wayback Machine and Shopping List.",
+      "Limit reporting, surveys, promotions and default browser prompts. Install Nord."
+    ],
+    "resetPreview": "Remove Brave AI, feature, reporting, promotion and Nord theme policies.",
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\BraveSoftware\\Brave",
@@ -287,6 +300,7 @@
           { "name": "BraveWalletDisabled", "type": "DWord", "value": 1 },
           { "name": "BraveVPNDisabled", "type": "DWord", "value": 1 },
           { "name": "BraveAIChatEnabled", "type": "DWord", "value": 0 },
+          { "name": "BraveLocalAIEnabled", "type": "DWord", "value": 0 },
           { "name": "TorDisabled", "type": "DWord", "value": 1 },
           { "name": "BraveNewsDisabled", "type": "DWord", "value": 1 },
           { "name": "BraveTalkDisabled", "type": "DWord", "value": 1 },
