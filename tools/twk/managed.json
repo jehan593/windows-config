@@ -584,7 +584,7 @@
     "resetPreview": "Restore saved hibernation and power menu preferences.",
     "keys": [
       {
-        "path": "HKLM:\\System\\CurrentControlSet\\Control\\Session Manager\\Power",
+        "path": "HKLM:\\System\\CurrentControlSet\\Control\\Power",
         "values": [
           { "name": "HibernateEnabled", "type": "DWord", "value": 0, "default": 1 }
         ]
@@ -707,7 +707,7 @@
   {
     "id": "UtcClock",
     "name": "Use UTC for the hardware clock",
-    "preview": ["Interpret the hardware clock as UTC for dual boot. Leave the Windows time zone unchanged."],
+    "preview": ["Use only if the hardware clock is set to UTC. A local-time clock can shift Windows time by your UTC offset on reboot."],
     "resetPreview": "Restore the saved hardware clock interpretation.",
     "keys": [
       {

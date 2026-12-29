@@ -36,6 +36,28 @@ function Set-TwkPreference($Key, $Entry, $Backup, [switch]$Reset) {
     $Key.SetValue($name, [int]$Entry.value, 'DWord')
 }
 
+function Set-SessionNumLock($Indicators) {
+    # Windows writes the live keyboard state back to HKCU at sign-out.
+    if ($null -eq $Indicators -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { return }
+    $wanted = [bool]([uint32]$Indicators -band 2)
+    Add-Type -AssemblyName System.Windows.Forms
+    if ([Windows.Forms.Control]::IsKeyLocked('NumLock') -eq $wanted) { return }
+    if (!('Twk.Keyboard' -as [type])) {
+        Add-Type -Namespace Twk -Name Keyboard -MemberDefinition '
+            [DllImport("user32.dll")]
+            public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr info);'
+    }
+    # VK_NUMLOCK, scan code 0x45, extended key down then up.
+    [Twk.Keyboard]::keybd_event(0x90, 0x45, 1, 0)
+    [Twk.Keyboard]::keybd_event(0x90, 0x45, 3, 0)
+    for ($i=0; $i -lt 10; $i++) {
+        Start-Sleep -Milliseconds 50
+        [Windows.Forms.Application]::DoEvents()
+        if ([Windows.Forms.Control]::IsKeyLocked('NumLock') -eq $wanted) { return }
+    }
+    throw 'Windows did not confirm the Num Lock change.'
+}
+
 function Set-TwkRegistry($Keys, [switch]$Reset, [string]$BackupKey) {
     foreach ($group in $Keys) {
         # Keep reading the original ConsumerFeatures backup format.
@@ -63,10 +85,14 @@ function Set-TwkRegistry($Keys, [switch]$Reset, [string]$BackupKey) {
                 # powercfg changes the value itself. Save it before calling powercfg.
                 $before = {
                     param($setting)
+                    if ($null -eq $setting) { return }
                     $mode = if ($setting -eq 0) { 'off' } else { 'on' }
                     powercfg.exe /hibernate $mode
                     if ($LASTEXITCODE) { throw "powercfg failed with exit code $LASTEXITCODE" }
                 }
+            }
+            if ($entry.name -eq 'InitialKeyboardIndicators' -and $group.path -eq 'HKCU:\Control Panel\Keyboard') {
+                $before = { param($setting) Set-SessionNumLock $setting }
             }
             $result = Set-TrackedRegistryValue $group.path $entry.name $type $value -Area Twk -Reset:$Reset -BeforeWrite $before
             if ($Reset -and $result -eq 'Edited') { Write-Host "Kept later change to $($entry.name)" }
@@ -123,6 +149,10 @@ function Invoke-ManagedTweak($Item, [switch]$Reset) {
     switch ($Item.Id) {
         'SettingsHome' { Set-SettingsHomeVisibility -Reset:$Reset }
         default {
+            if ($Reset -and $Item.Id -eq 'Hibernation') {
+                # Older versions recorded a different value, unrelated to powercfg's actual state.
+                $null = Set-TrackedRegistryValue 'HKLM:\System\CurrentControlSet\Control\Session Manager\Power' HibernateEnabled -Area Twk -Reset
+            }
             foreach ($service in $Item.Services) { Set-TwkService $service -Reset:$Reset }
             Set-TwkRegistry $Item.Keys -Reset:$Reset -BackupKey $Item.backupKey
             if ($Item.Id -eq 'Telemetry') { Invoke-TwkScheduledTasks -Reset:$Reset }

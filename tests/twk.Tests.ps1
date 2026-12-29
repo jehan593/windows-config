@@ -4,6 +4,17 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\tools\twk\status.ps1"
 . "$PSScriptRoot\..\tools\twk\tweaks.ps1"
 
+& {
+    . "$PSScriptRoot\..\tools\twk\actions.ps1"
+    $menus = [Collections.Generic.List[string]]::new()
+    function Get-Command { return $null }
+    function gsudo { $menus.Add("$args") }
+    Set-OpenCodeMenu 3>$null
+    if ($menus.Count) { throw 'Missing OpenCode changed the context menu' }
+    Set-OpenCodeMenu -Reset
+    if ($menus.Count -ne 2) { throw 'OpenCode cleanup blocked after uninstall' }
+}
+
 $items = Get-TwkTweaks
 if ('HKLM:\SYSTEM\Maps' -in $items.Keys.path) { throw 'Legacy offline Maps registry tweak returned' }
 if (($items.Id | Sort-Object -Unique).Count -ne $items.Count) { throw 'Duplicate tweak IDs' }
@@ -101,7 +112,17 @@ try {
         }
         Invoke-ManagedTweak $item -Reset
         if ($item.Id -eq 'Telemetry' -and $services.DiagTrack.Status -ne 'Running') { throw 'DiagTrack not restarted' }
-        if ($item.Id -eq 'Hibernation' -and $hibernate -ne 'on') { throw 'Hibernation not restored' }
+        if ($item.Id -eq 'Hibernation') {
+            if ($hibernate -ne 'off') { throw 'Missing hibernation value enabled hibernation on reset' }
+            $power = $item.Keys[0].path
+            New-ItemProperty $power HibernateEnabled -PropertyType DWord -Value 1 | Out-Null
+            $hibernate = $null
+            Invoke-ManagedTweak $item
+            if ($hibernate -ne 'off') { throw 'Enabled hibernation was not disabled' }
+            Invoke-ManagedTweak $item -Reset
+            if ($hibernate -ne 'on' -or (Get-Item $power).GetValue('HibernateEnabled') -ne 1) { throw 'Hibernation not restored' }
+            Remove-ItemProperty $power HibernateEnabled
+        }
         foreach ($svc in $item.Services) {
             if ($services[$svc.name].StartType -ne $svc.default) { throw "Reset failed for $($svc.name)" }
         }

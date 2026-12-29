@@ -109,7 +109,13 @@ function _Reset_EditWithNeovim
 
 function Set-OpenCodeMenu([switch]$Reset)
 {
-    $opencodeExe = if (!$Reset) { (Get-Command opencode -ErrorAction SilentlyContinue).Source }
+    if (!$Reset) {
+        $opencodeExe = (Get-Command opencode -CommandType Application -ErrorAction Ignore).Source
+        if (!$opencodeExe) {
+            Write-Warning 'OpenCode not found on PATH. Skipping its context menu.'
+            return
+        }
+    }
     $targets = @(
         @{ Parent = "SOFTWARE\Classes\Directory\shell"; Cmd = 'wt.exe -d "%1" opencode'; Label = 'folder menu' }
         @{ Parent = "SOFTWARE\Classes\Directory\Background\shell"; Cmd = 'wt.exe -d "%V" opencode'; Label = 'folder background menu' }

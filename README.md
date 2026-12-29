@@ -18,6 +18,8 @@ My personal Windows configuration with setup and selective reset.
   - `upf` — update Betterfox in registered Firefox profiles. Each replacement keeps the previous `user.js` beside it as `user.js.windows-config.bak`. Put lasting changes in `data/firefox/overrides.txt`.
   - `twk` — select optional tweaks with Tab, then press Enter to preview and confirm. Use `twk -r` to reset selected tweaks.
     - Menu numbers follow list order and match in both menus. Status reflects local configuration when the menu opens. Partial means only some settings match. The telemetry entry lists mismatched tasks, services and registry values. Action is a one-time operation.
+    - **Use UTC for the hardware clock** asks for separate confirmation. Press Enter to skip it and keep the other selections. Choose Yes only when the hardware clock uses UTC, or the time can shift after reboot.
+    - The OpenCode context menu requires `opencode` on PATH. You can still remove the menu after uninstalling OpenCode.
     - Select **Repair Codex CLI command (WinGet)** to repair a missing or broken Codex CLI symlink after a WinGet update.
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile

@@ -7,6 +7,15 @@ function Open-PreferenceStore([string]$Area, [bool]$User, [switch]$Reset) {
     return $root.CreateSubKey($path)
 }
 
+function Get-DesktopView {
+    # SWC_DESKTOP, SWFO_NEEDDISPATCH. Explorer saves the live view at sign-out.
+    $hwnd = 0
+    $windows = (New-Object -ComObject Shell.Application).Windows()
+    $view = $windows.FindWindowSW(0, $null, 8, [ref]$hwnd, 1).Document
+    if ($view.IconSize -le 0) { throw 'Cannot read the signed-in Explorer desktop.' }
+    return ,$view
+}
+
 # Save native registry types (including unexpanded strings and byte arrays).
 # The prefix distinguishes an absent value from an existing empty string.
 function Set-TrackedRegistryValue {
@@ -28,23 +37,36 @@ function Set-TrackedRegistryValue {
     $machinePath = $RegPath -eq 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -and $Name -eq 'WINDOWS_CONFIG_PATH'
     $key = $store = $null
     try {
+        # Skip untracked entries (including old paths) before opening the live target.
+        if ($Reset) {
+            $store = Open-PreferenceStore $Area ($root -eq 'HKCU:') -Reset
+            if (!$store -or ($null -eq $store.GetValue("+$id") -and $null -eq $store.GetValue("-$id"))) { return 'Skipped' }
+        }
         $key = $hive.OpenSubKey($path, $true)
         $current = $null
         if ($key) { $current = $key.GetValue($Name, $null, 'DoNotExpandEnvironmentNames') }
+        $desktop = $null
+        if ($id -eq 'HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop|IconSize') {
+            $desktop = Get-DesktopView
+            $BeforeWrite = {
+                param($size)
+                if ($null -eq $size) { return }
+                $desktop.IconSize = [int]$size
+                if ($desktop.IconSize -ne $size) { throw 'Explorer did not apply the desktop icon size.' }
+            }
+        }
         $equal = [Collections.StructuralComparisons]::StructuralEqualityComparer
         if (!$Reset -and $null -ne $current -and $key.GetValueKind($Name) -eq $Type -and
-            $equal.Equals($current, $Value)) { return 'Current' }
+            $equal.Equals($current, $Value) -and (!$desktop -or $desktop.IconSize -eq $Value)) { return 'Current' }
 
-        $store = Open-PreferenceStore $Area ($root -eq 'HKCU:') -Reset:$Reset
-        if (!$store) { return 'Skipped' }
+        if (!$Reset) { $store = Open-PreferenceStore $Area ($root -eq 'HKCU:') }
         $original = $store.GetValue("+$id", $null, 'DoNotExpandEnvironmentNames')
         $absent = $null -ne $store.GetValue("-$id")
         if ($Reset) {
-            if (!$absent -and $null -eq $original) { return 'Skipped' }
             $applied = $store.GetValue("=$id", $null, 'DoNotExpandEnvironmentNames')
             if ($null -eq $applied) { throw "Missing applied value for $id" }
             $matchesTarget = $null -ne $current -and $key.GetValueKind($Name) -eq $store.GetValueKind("=$id") -and
-                $equal.Equals($current, $applied)
+                $equal.Equals($current, $applied) -and (!$desktop -or $desktop.IconSize -eq $applied)
             if ($matchesTarget) {
                 if ($BeforeWrite) { & $BeforeWrite $original }
                 if ($machinePath -and ($absent -or $store.GetValueKind("+$id") -eq 'String')) {
@@ -68,7 +90,8 @@ function Set-TrackedRegistryValue {
         }
 
         if (!$absent -and $null -eq $original) {
-            if ($null -eq $current) { $store.SetValue("-$id", 1, 'DWord') }
+            if ($desktop) { $store.SetValue("+$id", [int]$desktop.IconSize, 'DWord') }
+            elseif ($null -eq $current) { $store.SetValue("-$id", 1, 'DWord') }
             else { $store.SetValue("+$id", $current, $key.GetValueKind($Name)) }
         }
         if (!$key) {
