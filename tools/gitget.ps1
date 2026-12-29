@@ -392,6 +392,7 @@ function _ProjectRelease($Rel) {
             [PSCustomObject]@{
                 name                 = $_.name
                 size                 = $_.size
+                digest               = $_.digest
                 browser_download_url = $_.browser_download_url
             }
         })
@@ -418,6 +419,8 @@ function _ReadCache($Repo, $Endpoint, [switch]$AllowStale) {
     }
     catch { return $null }
     if ((-not $raw) -or (-not $raw.cached_at) -or ($raw.endpoint -ne $Endpoint)) { return $null }
+    # Older release caches discarded GitHub's asset digests.
+    if ($raw.format -ne 2) { return $null }
     try {
         $age = [DateTimeOffset]::UtcNow - ([DateTimeOffset]$raw.cached_at).ToUniversalTime()
     }
@@ -431,6 +434,7 @@ function _ReadCache($Repo, $Endpoint, [switch]$AllowStale) {
 function _WriteCache($Repo, $Endpoint, $Data) {
     New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
     $payload = [PSCustomObject]@{
+        format    = 2
         endpoint  = $Endpoint
         cached_at = (Get-Date).ToUniversalTime().ToString("o")
         data      = $Data
@@ -1113,20 +1117,29 @@ function _SelectAsset($Assets, $GlobPattern, [switch]$Interactive, [string]$Inst
     return $null
 }
 
+function _TestAssetFile($Path, $Asset) {
+    if ((Get-Item -LiteralPath $Path -ErrorAction Stop).Length -ne $Asset.size) { return $false }
+    if (!$Asset.digest) { return $true }
+    return $Asset.digest -eq "sha256:$(_GetFileSha256 $Path)"
+}
+
 function _SaveAsset($Asset, $DestDir, $ProxyUrl) {
     New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
     $destPath = Join-Path $DestDir $Asset.name
 
-    # A failed install keeps its downloaded package. When a retry comes
-    # around, a kept file that already has the full release asset size is
-    # the same download finished - use it instead of pulling it again. A
-    # truncated (interrupted) file has the wrong size and is replaced.
+    if (!$Asset.digest) {
+        Write-Warning "No GitHub digest for $($Asset.name). Checking file size only."
+    } elseif ($Asset.digest -notmatch '^sha256:[0-9a-f]{64}\z') {
+        throw "Invalid or unsupported GitHub digest for $($Asset.name)"
+    }
+
+    # A retry may find a different release with the same name and size.
     if ([System.IO.File]::Exists($destPath)) {
-        $localSize = (Get-Item -LiteralPath $destPath).Length
-        if ($localSize -eq $Asset.size) {
+        if (_TestAssetFile $destPath $Asset) {
             Write-Host "Already downloaded, reusing: $($Asset.name)"
             return $destPath
         }
+        Write-Warning "Saved file does not match the release. Downloading $($Asset.name) again."
     }
 
     $sizeMb = [math]::Round($Asset.size / 1MB, 1)
@@ -1141,6 +1154,9 @@ function _SaveAsset($Asset, $DestDir, $ProxyUrl) {
     }
     else {
         Invoke-WebRequest -Uri $Asset.browser_download_url -OutFile $destPath -UseBasicParsing -TimeoutSec 300
+    }
+    if (!(_TestAssetFile $destPath $Asset)) {
+        throw "Release size or SHA-256 mismatch for $($Asset.name)"
     }
     return $destPath
 }

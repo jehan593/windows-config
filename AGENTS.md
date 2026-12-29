@@ -2,6 +2,8 @@
 
 This is a personal Windows configuration. Judge changes by their practical benefit on the owner's machine and respect deliberate preferences. Setup intentionally sets UAC to Never Notify. Preserve that choice and omit recommendations to change it unless the owner asks to revisit it.
 
+Prefer small fixes that help in everyday use, especially during installs and updates. The owner rarely runs reset. Flag concrete data-loss risks, but give reset-only edge cases lower priority and avoid broad backup or rollback changes unless requested.
+
 ## Review priorities
 
 1. **Do the existing tweaks still work?** Start with the local tweaks and their intended effects. Check whether each method still works on the installed Windows edition, build, and app versions. Flag obsolete, ignored, redundant, or conflicting settings. Explain which approaches to keep or replace and why. Distinguish a saved setting from a verified effect.

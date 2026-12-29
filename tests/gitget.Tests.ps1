@@ -9,6 +9,7 @@ $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.Fun
     ForEach-Object { Invoke-Expression $_.Extent.Text }
 $fetchReleases = ${function:_GetReleases}
 $readCache = ${function:_ReadCache}
+$writeCache = ${function:_WriteCache}
 $detectInstalled = ${function:_GetInstalledVersion}
 $selectAsset = ${function:_SelectAsset}
 $versionFromMetadata = ${function:_GetVersionFromFileMetadata}
@@ -274,19 +275,24 @@ Assert (-not (_SquishMsiGuid $null)) 'A missing GUID produced a compressed code'
 
 # A retry reuses the kept download of a failed install when it is complete,
 # replaces a truncated one, and downloads fresh when nothing is here.
-$reuseDir = Join-Path $env:TEMP 'gitget-tests-reuse'
+$reuseDir = Join-Path $env:TEMP ("gitget-tests-reuse-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Force -Path $reuseDir | Out-Null
 $reuseName = 'app-1.0-x64.msi'
 $reuseFile = Join-Path $reuseDir $reuseName
-$reuseAsset = [pscustomobject]@{ name = $reuseName; size = 1000; browser_download_url = 'unused' }
-function Invoke-WebRequest { $script:webRequestRan = $true }
+$reuseAsset = [pscustomobject]@{ name = $reuseName; size = 1000; browser_download_url = 'unused'; digest = $null }
+$script:downloadBytes = [byte[]]::new(1000)
+function Invoke-WebRequest($OutFile) {
+    $script:webRequestRan = $true
+    [IO.File]::WriteAllBytes($OutFile, $script:downloadBytes)
+}
 $script:webRequestRan = $false
-Remove-Item $reuseFile -Force -ErrorAction SilentlyContinue
 Assert ((_SaveAsset $reuseAsset $reuseDir $null) -eq $reuseFile) 'Fresh download returned the wrong path'
 Assert $script:webRequestRan 'No download started for a missing file'
 
+$reuseAsset.digest = "sha256:$((Get-FileHash -LiteralPath $reuseFile -Algorithm SHA256).Hash)"
+$projected = _ProjectRelease ([pscustomobject]@{ assets = @($reuseAsset) })
+Assert ($projected.assets[0].digest -eq $reuseAsset.digest) 'Release projection dropped the GitHub digest'
 $script:webRequestRan = $false
-[IO.File]::WriteAllBytes($reuseFile, [byte[]]::new(1000))
 Assert ((_SaveAsset $reuseAsset $reuseDir $null) -eq $reuseFile) 'Kept download was not reused'
 Assert (-not $script:webRequestRan) 'A complete kept download was fetched again'
 
@@ -294,7 +300,24 @@ $script:webRequestRan = $false
 [IO.File]::WriteAllBytes($reuseFile, [byte[]]::new(500))
 Assert ((_SaveAsset $reuseAsset $reuseDir $null) -eq $reuseFile) 'Interrupted download was not replaced'
 Assert $script:webRequestRan 'A truncated kept download was not replaced'
-Remove-Item $reuseDir -Recurse -Force -ErrorAction SilentlyContinue
+
+$wrongBytes = [byte[]]::new(1000)
+$wrongBytes[0] = 1
+[IO.File]::WriteAllBytes($reuseFile, $wrongBytes)
+$script:webRequestRan = $false
+$null = _SaveAsset $reuseAsset $reuseDir $null
+Assert $script:webRequestRan 'A same-size file with the wrong digest was reused'
+[IO.File]::Delete($reuseFile)
+$script:downloadBytes = $wrongBytes
+AssertThrows { _SaveAsset $reuseAsset $reuseDir $null } 'A fresh download with the wrong digest was accepted'
+$reuseAsset.digest = 'sha256:bad'
+AssertThrows { _SaveAsset $reuseAsset $reuseDir $null } 'Malformed digest fell back to size only'
+$reuseAsset.digest = $null
+$script:downloadBytes = [byte[]]::new(500)
+[IO.File]::Delete($reuseFile)
+AssertThrows { _SaveAsset $reuseAsset $reuseDir $null } 'A truncated download without a digest was accepted'
+[IO.File]::Delete($reuseFile)
+[IO.Directory]::Delete($reuseDir)
 
 # Update must not save the new version after failed installation.
 $script:app = App 'v'
@@ -369,6 +392,13 @@ New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
 $cachePath = _GetCachePath 'example' 'endpoint'
 Set-Content -Path $cachePath -Value '{"endpoint":"endpoint","cached_at":"2000-01-01T00:00:00.0000000Z","data":[1]}'
 Set-Item function:Test-Path $testPath
+Assert ($null -eq (& $readCache 'example' 'endpoint' -AllowStale)) 'Pre-digest cache was trusted'
+& $writeCache 'example' 'endpoint' @($projected)
+$cachedRelease = & $readCache 'example' 'endpoint' -AllowStale
+Assert ($cachedRelease.assets[0].digest -eq $projected.assets[0].digest) 'Cached asset lost its SHA-256 digest'
+$expired = Get-Content -LiteralPath $cachePath -Raw | ConvertFrom-Json
+$expired.cached_at = '2000-01-01T00:00:00.0000000Z'
+$expired | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $cachePath
 Assert ($null -eq (& $readCache 'example' 'endpoint')) 'An expired cache was used as if it were fresh'
 Assert ($null -ne (& $readCache 'example' 'endpoint' -AllowStale)) 'An expired cache could not be used'
 Assert (Test-Path $cachePath) 'The expired cache file was deleted before a refresh worked'

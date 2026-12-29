@@ -202,9 +202,12 @@ and configuration never install applications. Portable and archive payloads are
 replaced in place in the bin directory, and the state is recorded only after
 the payload is in place.
 
-A failed install keeps its downloaded package, and the next attempt reuses it
-instead of downloading again when the kept file already has the full released
-size; a truncated download is replaced. MSI installs read the package's
+GitGet checks the release size and GitHub's SHA-256 digest before installing
+or extracting a download. If GitHub supplies no digest, GitGet warns and
+checks size only. A retry rechecks any saved package and downloads it again
+if it differs. A mismatched new download stops installation of that app.
+
+MSI installs read the package's
 upgrade code, resolve it to the copies already installed through the
 Installer registry, and pin the upgrade to the install context those copies
 use - per-machine for everyone, per-user for one account - because a context
