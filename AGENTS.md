@@ -4,6 +4,15 @@ This is a personal Windows configuration. Judge changes by their practical benef
 
 Prefer small fixes that help in everyday use, especially during installs and updates. The owner rarely runs reset. Flag concrete data-loss risks, but give reset-only edge cases lower priority and avoid broad backup or rollback changes unless requested.
 
+## Standing preferences
+
+When the owner asks to leave something alone, record the decision here so it carries over to future reviews. Include the reason when given. Update the entry if the owner changes their mind. Keep one-time deferrals scoped to the task.
+
+In reviews using this file, briefly mention relevant standing preferences as intentional choices. Leave them out of the proposed fixes and preserve them unless the owner asks to revisit them. Report any separate, concrete failure you find.
+
+- WinGet and GitGet may both track the same app. Either can update it first. Avoid ownership filters, exclusions or pins solely to prevent this overlap.
+- Keep Microsoft Store automatic updates and Delivery Optimization peer sharing editable. Preserve the existing setup preferences and avoid policies that lock the controls.
+
 ## Review priorities
 
 1. **Do the existing tweaks still work?** Start with the local tweaks and their intended effects. Check whether each method still works on the installed Windows edition, build, and app versions. Flag obsolete, ignored, redundant, or conflicting settings. Explain which approaches to keep or replace and why. Distinguish a saved setting from a verified effect.

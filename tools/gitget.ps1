@@ -484,7 +484,10 @@ function _FetchReleases($Endpoint, $ProxyUrl, $Repo, $CacheEndpoint) {
     catch {
         $stale = _ReadCache $Repo $CacheEndpoint -AllowStale
         if ($null -eq $stale) { throw }
-        if (-not $script:staleCacheWarned) {
+        if ($script:releaseWorker) {
+            $script:usedStaleCache = $true
+        }
+        elseif (-not $script:staleCacheWarned) {
             $script:staleCacheWarned = $true
             Write-Host "GitHub API unavailable - using cached release data" -ForegroundColor Yellow
         }
@@ -525,10 +528,23 @@ function _GetReleaseKey($Rel) {
     return _GetTagFamily $Rel.tag_name
 }
 
-function _GetTrackedRelease($AppName, $App, $ProxyUrl, [switch]$Force) {
+function _GetTrackedRelease($AppName, $App, $ProxyUrl, [switch]$Force, $Scan) {
     $limit = if ($App.release_limit) { $App.release_limit } else { 40 }
     $type = _GetInstallType $App
-    $releases = _GetReleases $App.repo $limit $ProxyUrl -Force:$Force
+    $key = "$($App.repo)|$limit"
+    if ($Scan -and $Scan.Releases.ContainsKey($key)) {
+        $result = $Scan.Releases[$key]
+        if ($result.Error) { throw $result.Error }
+        $releases = $result.Data
+    }
+    else {
+        try { $releases = @(_GetReleases $App.repo $limit $ProxyUrl -Force:$Force) }
+        catch {
+            if ($Scan) { $Scan.Releases[$key] = @{ Error = $_.Exception.Message } }
+            throw
+        }
+        if ($Scan) { $Scan.Releases[$key] = @{ Data = $releases } }
+    }
     $stable = @($releases | Where-Object { -not $_.prerelease -or $App.include_prerelease })
     $explicitLine = $App.tag_pattern -or $App.release_name_pattern
     if ($App.tag_pattern) { $stable = @($stable | Where-Object { $_.tag_name -like $App.tag_pattern }) }
@@ -805,13 +821,18 @@ function _TestDisplayNameMatch($DisplayName, $Needle) {
     return ($DisplayName -match "(?i)(^|[^a-z0-9])$pattern([^a-z0-9]|$)")
 }
 
-function _GetVersionFromRegistry($App, $AppName) {
+function _GetVersionFromRegistry($App, $AppName, $Scan) {
     $roots = @(
         "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
         "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
         "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
     )
-    $entries = @(Get-ItemProperty -Path $roots -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName })
+    # Only share reads within a scan. Installation and post-install detection need fresh data.
+    $entries = $Scan.Registry
+    if ($null -eq $entries) {
+        $entries = @(Get-ItemProperty -Path $roots -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName })
+        if ($null -ne $Scan) { $Scan.Registry = $entries }
+    }
     if (-not $entries) { return $null }
 
     $needles = _GetVersionSearchNeedles $App $AppName
@@ -967,7 +988,7 @@ function _GetInstalledVersionPortable($AppName, $App) {
     return @{ version = $null; source = "unknown" }
 }
 
-function _GetInstalledVersion($AppName, $App) {
+function _GetInstalledVersion($AppName, $App, $Scan) {
     if ((_GetInstallType $App) -ne 'installer') { return _GetInstalledVersionPortable $AppName $App }
     # Try progressively less-direct sources; "recorded" only trusts the config.
     $exePath = _FindInstalledExe $App $AppName
@@ -986,7 +1007,7 @@ function _GetInstalledVersion($AppName, $App) {
         if ($v) { return @{ version = $v; source = "file metadata" } }
     }
 
-    $v = _GetVersionFromRegistry $App $AppName
+    $v = _GetVersionFromRegistry $App $AppName $Scan
     if ($v) { return @{ version = $v; source = "registry" } }
 
     $v = _GetVersionFromWinget $App $AppName
@@ -2431,12 +2452,13 @@ function _List {
         return
     }
 
+    $scan = @{}
     $maxLen = ($entries | ForEach-Object { $_.Name.Length } | Measure-Object -Maximum).Maximum
     foreach ($prop in $entries) {
         $kind = _GetInstallType $prop.Value
         $ver = $null
         try {
-            $detected = _GetInstalledVersion $prop.Name $prop.Value
+            $detected = _GetInstalledVersion $prop.Name $prop.Value $scan
             if ($detected.source -eq 'modified') {
                 $ver = '?'
             }
@@ -2466,11 +2488,11 @@ function _WriteCheckErrors {
     }
 }
 
-function _CheckOne($appName, $app, $ProxyUrl, [switch]$Force, [switch]$Quiet) {
+function _CheckOne($appName, $app, $ProxyUrl, [switch]$Force, [switch]$Quiet, $Scan) {
     try {
-        $release = _GetTrackedRelease $appName $app $ProxyUrl -Force:$Force
+        $release = _GetTrackedRelease $appName $app $ProxyUrl -Force:$Force -Scan $Scan
         $latestVersion = _ExtractConfiguredVersion $release.tag_name $app.release_version_regex
-        $detected = _GetInstalledVersion $appName $app
+        $detected = _GetInstalledVersion $appName $app $Scan
         $verified = $detected.source -notin @('recorded (unverified)', 'unknown', 'missing', 'modified')
         $current = $app.current_version
         if ($verified -and $detected.version) {
@@ -2522,51 +2544,55 @@ function _CheckOne($appName, $app, $ProxyUrl, [switch]$Force, [switch]$Quiet) {
     }
 }
 
-function _PrimeReleaseCaches($Targets, $ProxyUrl, [switch]$Force) {
-    # Warms the release caches of every tracked repo in parallel before a full
-    # scan, so each _CheckOne below reads its cache instead of paying a serial
-    # API round-trip. Strictly best effort: thread jobs are not available or a
-    # fetch fails -> the scan fetches as it always did. Runs only when the
-    # script was executed directly (the offline test suite loads function
-    # definitions and must never reach the network).
-    if (-not $script:directRun) { return }
-    if (-not (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue)) { return }
+function _NewScan($Targets, $ProxyUrl, [switch]$Force) {
+    # Reuse the actual results, including failures. A forced scan must bypass
+    # the disk cache once, without repeating the requests in _CheckOne.
+    $scan = @{ Releases = @{} }
+    if (-not $script:directRun) { return $scan }
+    $requests = @{}
+    foreach ($prop in $Targets) {
+        $app = $prop.Value
+        $limit = if ($app.release_limit) { $app.release_limit } else { 40 }
+        $key = "$($app.repo)|$limit"
+        $requests[$key] = @{ Key = $key; Repo = $app.repo; Limit = $limit }
+    }
+    if ($requests.Count -lt 2) { return $scan }
 
-    $repos = @($Targets | ForEach-Object { $_.Value.repo } | Where-Object { $_ } | Select-Object -Unique)
-    if ($repos.Count -lt 2) { return }
-
+    # Pass only the release helpers to each worker instead of parsing the whole CLI.
+    $helpers = @{}
+    foreach ($name in '_GetReleases','_ReadCache','_WriteCache','_GetCachePath','_FetchReleases',
+                      '_ProjectRelease','_InvokeGitHubApi','_TestIsSocks5','_ParseSocks5Url') {
+        $helpers[$name] = (Get-Item "Function:\$name").Definition
+    }
     try {
-        $jobs = foreach ($repo in $repos) {
-            Start-ThreadJob {
-                param($repoName, $releaseLimit, $proxy, $force, $scriptPath)
-                try {
-                    $ErrorActionPreference = 'Stop'
-                    # The constants the script body sets on a real run.
-                    $AppDir        = Join-Path $env:LOCALAPPDATA "windows-config-files\gitget"
-                    $ConfFilePath  = Join-Path $AppDir "config.json"
-                    $DownloadsDir  = Join-Path $AppDir "downloads"
-                    $AppsDir       = Join-Path $AppDir "apps"
-                    $SharedBinDir  = Join-Path $AppDir "bin"
-                    $CacheDir      = Join-Path $AppDir "cache"
-                    $CacheTtlMinutes = if ($env:GITGET_CACHE_TTL_MINUTES) { [int]$env:GITGET_CACHE_TTL_MINUTES } else { 10 }
-                    # Function definitions only - extracting them never executes
-                    # the script body, so no config/network side effects happen here.
-                    $source = Get-Content -Raw -LiteralPath $scriptPath
-                    $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
-                    $funcs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)
-                    foreach ($fn in $funcs) { Invoke-Expression $fn.Extent.Text }
-                    $null = _GetReleases $repoName $releaseLimit $proxy -Force:$force
-                } catch { }
-            } -ArgumentList $repo, $ReleaseLimit, $ProxyUrl, [bool]$Force, $PSCommandPath
-        }
-        # Give the warm-up a window; whatever is still running is left alone -
-        # a missing cache entry just makes the scan fetch that one serially.
-        $null = Wait-Job $jobs -Timeout 60 -ErrorAction SilentlyContinue
-        foreach ($job in ($jobs | Where-Object { $_.State -in @('Completed', 'Failed', 'Stopped') })) {
-            Remove-Job $job -Force -ErrorAction SilentlyContinue
+        $requests.Values | ForEach-Object -Parallel {
+            $ErrorActionPreference = 'Stop'
+            $CacheDir = $using:CacheDir
+            $CacheTtlMinutes = $using:CacheTtlMinutes
+            $script:releaseWorker = $true
+            $script:usedStaleCache = $false
+            $functions = $using:helpers
+            foreach ($name in $functions.Keys) {
+                Set-Item "Function:\$name" ([scriptblock]::Create($functions[$name]))
+            }
+            $request = $_
+            $result = @{ Key = $request.Key }
+            try {
+                $result.Data = @(_GetReleases $request.Repo $request.Limit $using:ProxyUrl -Force:$using:Force)
+            }
+            catch { $result.Error = $_.Exception.Message }
+            $result.Stale = $script:usedStaleCache
+            $result
+        } | ForEach-Object {
+            $scan.Releases[$_.Key] = $_
+            if ($_.Stale -and -not $script:staleCacheWarned) {
+                $script:staleCacheWarned = $true
+                Write-Host "GitHub API unavailable - using cached release data" -ForegroundColor Yellow
+            }
         }
     }
-    catch { }
+    catch { } # Missing worker results fall back to inline lookups.
+    return $scan
 }
 
 function _Check {
@@ -2586,9 +2612,9 @@ function _Check {
     $modifiedCount = 0
     $configChanged = $false
     $script:checkErrors = @()
-    _PrimeReleaseCaches $targets $proxyUrl -Force:$Force
+    $scan = _NewScan $targets $proxyUrl -Force:$Force
     foreach ($prop in $targets) {
-        $result = _CheckOne $prop.Name $prop.Value $proxyUrl -Force:$Force
+        $result = _CheckOne $prop.Name $prop.Value $proxyUrl -Force:$Force -Scan $scan
         if ($null -eq $result) { $errorCount++; continue }
         if ($result.hasUpdate) { $updateCount++ }
         if ($result.modified) { $modifiedCount++ }
@@ -2617,11 +2643,13 @@ function _Check {
 }
 
 function _Update {
+    $script:updateFailed = $false
     $config = _GetConfig
     $entries = $config.apps.PSObject.Properties
     if (-not $entries -or $entries.Count -eq 0) { Write-Host "Nothing tracked." -ForegroundColor Yellow; return }
 
     if ($Target -and -not (_GetAppEntry $config $Target)) {
+        $script:updateFailed = $true
         Write-Host "'$Target' is not tracked." -ForegroundColor Yellow; return
     }
     $targets = if ($Target) { $entries | Where-Object { $_.Name -eq $Target } } else { $entries }
@@ -2629,17 +2657,16 @@ function _Update {
     $proxyUrl = _ResolveProxy
     $updatable = [System.Collections.Generic.List[PSCustomObject]]::new()
     $modifiedItems = [System.Collections.Generic.List[PSCustomObject]]::new()
-    $errorCount = 0
     $unverifiedOtherCount = 0
     $script:checkErrors = @()
-    _PrimeReleaseCaches $targets $proxyUrl -Force:$Force
+    $scan = _NewScan $targets $proxyUrl -Force:$Force
     foreach ($prop in $targets) {
         $appName = $prop.Name
         $app = $prop.Value
 
-        $result = _CheckOne $appName $app $proxyUrl -Force:$Force -Quiet
+        $result = _CheckOne $appName $app $proxyUrl -Force:$Force -Quiet -Scan $scan
         if ($null -eq $result) {
-            $errorCount++
+            $script:updateFailed = $true
             continue
         }
         if ($result.configChanged) { _SaveConfig $config }
@@ -2673,7 +2700,7 @@ function _Update {
 
     _WriteCheckErrors
     if ($updatable.Count -eq 0 -and $modifiedItems.Count -eq 0) {
-        if ($errorCount -gt 0) { return }
+        if ($script:updateFailed) { return }
         if ($unverifiedOtherCount -gt 0) { Write-Host "$unverifiedOtherCount version(s) unverified" -ForegroundColor Yellow }
         else { Write-Host "Up to date" -ForegroundColor Green }
         return
@@ -2762,7 +2789,10 @@ function _Update {
             continue
         }
 
-        if (-not (_InstallAppPayload $appName $app $asset $latestVersion $proxyUrl)) { continue }
+        if (-not (_InstallAppPayload $appName $app $asset $latestVersion $proxyUrl)) {
+            $script:updateFailed = $true
+            continue
+        }
         _SaveConfig $config
     }
 }
@@ -2880,7 +2910,11 @@ switch ($Command) {
     "rm"      { _Remove }
     "ls"      { _List }
     "check"   { _Check }
-    "update"  { _Update }
+    "update"  {
+        _Update
+        if ($script:updateFailed) { exit 1 }
+        exit 0
+    }
     "install" { _Install }
     "backup"  { _Backup }
     "restore" { _Restore }

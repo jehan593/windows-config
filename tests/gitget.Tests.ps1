@@ -30,9 +30,67 @@ function Release($tag, $asset, $prerelease = $false, $name = '') {
 function App($family = '') {
     [pscustomobject]@{ repo='example/app'; tag_family=$family; current_version='1.0'; current_asset='old.exe'; pattern='*old.exe'; install_dir='unused'; last_checked=$null }
 }
-function _GetReleases { return $script:releases }
 function _GetLatestRelease { throw 'Unexpected latest-release fallback' }
 
+# Run the real parallel and serial scan paths against fake GitHub responses.
+& {
+    $CacheDir = [IO.Directory]::CreateTempSubdirectory('gitget-scan-').FullName
+    $CacheTtlMinutes = 10
+    $script:directRun = $true
+    $script:calls = [Collections.Concurrent.ConcurrentBag[string]]::new()
+    $script:reads = 0
+    $apps = [pscustomobject]@{ one = App 'v'; two = App 'v'; three = App 'v' }
+    $apps.three | Add-Member release_limit 12
+    $Force = $All = $true
+    $Target = $null
+    function _ResolveProxy { return ,$script:calls }
+    function _GetConfig { [pscustomobject]@{ apps = $apps } }
+    function _SaveConfig { throw 'Unexpected config write' }
+    function _InstallAppPayload { throw 'Unexpected install' }
+    function _FindInstalledExe {}
+    function _InvokeGitHubApi($Url, $ProxyUrl) {
+        $ProxyUrl.Add($Url)
+        if ($Url -match '/broken/') { throw 'offline' }
+        [pscustomobject]@{ tag_name='v1.0'; assets=@([pscustomobject]@{ name='old.exe'; size=1 }) }
+    }
+    function Get-ItemProperty {
+        $script:reads++
+        [pscustomobject]@{ DisplayName='app'; DisplayVersion='1.0' }
+    }
+    try {
+        _Check
+        Assert ($script:calls.Count -eq 2 -and !$script:checkErrors.Count) 'Forced check fetched a release list twice'
+        Assert ($script:calls -match 'per_page=12$') 'Per-app limit was lost in the workers'
+        Assert ($script:reads -eq 1) 'Registry was enumerated multiple times in one check'
+        _Update
+        Assert ($script:calls.Count -eq 4 -and !$script:updateFailed) 'Forced update failed to refresh exactly once per list'
+        Assert ($script:reads -eq 2) 'Update reused a previous scan registry snapshot'
+        $Force = $false
+        _Check
+        Assert ($script:calls.Count -eq 4 -and !$script:checkErrors.Count) 'Fresh cache triggered another request'
+        $apps.three.repo = 'example/broken'
+        $Force = $true
+        _Update
+        Assert ($script:updateFailed -and $script:calls.Count -eq 6) 'Failed request was retried or hidden'
+        $Target = 'one'
+        _Update
+        Assert (!$script:updateFailed -and $script:calls.Count -eq 7) 'Single-app forced update lost its refresh'
+        & {
+            $Target = $null
+            $apps.three.repo = $apps.one.repo
+            function _InvokeGitHubApi { throw 'offline' }
+            $output = _Check 6>&1 | Out-String
+            Assert (!$script:checkErrors.Count) 'Offline scan did not reuse cached releases'
+            Assert (([regex]::Matches($output, 'using cached release data')).Count -eq 1) 'Expected a single warning for all stale lists'
+        }
+    }
+    finally {
+        $script:directRun = $false
+        [IO.Directory]::Delete($CacheDir, $true)
+    }
+}
+
+function _GetReleases { return $script:releases }
 # Exercise setup's real add manifest without touching config or downloading files.
 & {
     . "$PSScriptRoot\..\helpers\gitget-apps.ps1"
@@ -334,9 +392,11 @@ function fzf { throw 'fzf must not run when a target is named' }
 $Target = 'test'; $All = $false; $Force = $false
 _Update
 Assert ($script:app.current_version -eq '1.0' -and $script:saves -eq 0) 'Failed install advanced saved version'
+Assert $script:updateFailed 'Failed installation did not reach the update summary'
 $script:exitCode = 0
 _Update
 Assert ($script:app.current_version -eq 'v2.0' -and $script:saves -eq 1) 'Successful install did not save version'
+Assert (!$script:updateFailed) 'Previous installation failure leaked into the next run'
 $script:app.current_version = '1.0'
 $script:app.pattern = '*custom*x64.exe'
 $script:app.PSObject.Properties.Remove('pattern_explicit')

@@ -42,9 +42,11 @@ the installer picker remains the final choice when filenames change.
 Release lists are cached for a short time. When the API cannot be reached -
 the anonymous rate limit is the usual reason - the cached lists are used and
 the run says so once. A problem that hits many apps is reported once, not once
-per app. Set `$env:GITHUB_TOKEN` to raise the rate limit. A full check or
-update first warms every repo's cache in parallel, so the scan itself reads
-instead of fetching; a failed warm-up just makes the scan fetch as before.
+per app. Set `$env:GITHUB_TOKEN` to raise the rate limit. Full checks and
+updates fetch release lists in parallel. Each scan shares one uninstall
+registry snapshot and reuses each list for the same repo and release limit.
+`-Force` bypasses the disk cache once per request. A failed update check or
+installation makes `gitget update` return a nonzero exit code.
 
 ## Payload kinds
 

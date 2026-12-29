@@ -12,6 +12,9 @@ My personal Windows setup — install everything, reset everything.
   - `wgm` — WireGuard tunnel manager
   - `wpm` — Wireproxy SOCKS5 tunnel manager
   - [`gitget`](tools/gitget.md) — track GitHub repos and install their Windows releases
+  - `cup` — check for updates, including Microsoft Store apps and the Martian Mono font
+  - `upp` — choose WinGet upgrades. `upp -all` uses the `winget` source and includes unknown versions when running the batch.
+  - `upall` — run GitGet, WinGet, Store, Betterfox, font and repository updates. Independent steps continue after failures, with a summary at the end.
   - `twk` — select optional tweaks with Tab, then press Enter to preview and confirm. Use `twk -r` to reset selected tweaks.
     - Menu numbers follow list order and match in both menus. Status reflects local configuration when the menu opens. Partial means only some settings match. The telemetry entry lists mismatched tasks, services and registry values. Action is a one-time operation.
     - Select **Repair Codex CLI command (WinGet)** to repair a missing or broken Codex CLI symlink after a WinGet update.

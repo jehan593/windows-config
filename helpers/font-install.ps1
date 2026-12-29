@@ -39,7 +39,7 @@ function Install-MartianMonoFont
         RebootCleanup = @()
     }
 
-    if (-not ([System.Management.Automation.PSTypeName]'Win32.FontUtil').Type) {
+    if ($Update -and -not $CheckOnly -and -not ([System.Management.Automation.PSTypeName]'Win32.FontUtil').Type) {
         Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -84,6 +84,8 @@ namespace Win32 {
             $result.Error   = "Could not resolve latest nerd-fonts release"
             return $result
         }
+
+        if ($CheckOnly) { return $result }
 
         $fontZipUrl = "https://github.com/ryanoasis/nerd-fonts/releases/download/$latestTag/MartianMono.zip"
         $fontTempDir = Join-Path $env:TEMP "MartianMonoNerdFont"

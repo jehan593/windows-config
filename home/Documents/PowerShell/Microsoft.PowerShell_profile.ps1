@@ -83,21 +83,37 @@ function _WingetAction
         return
     }
 
+    $failedIds = @()
     foreach ($id in $Ids)
     {
         Write-Host ""
         winget $Verb --id $id --exact --interactive @ExtraArgs
+        if ($Verb -eq 'upgrade' -and -not (_WinGetUpgradeSucceeded $LASTEXITCODE)) {
+            $failedIds += $id
+        }
 
         $argsStr = if ($ExtraArgs) { " " + ($ExtraArgs -join " ") } else { "" }
         $cmdEntry = "winget $Verb --id $id --exact --interactive$argsStr"
 
         [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory($cmdEntry)
     }
+    if ($failedIds.Count) { throw "WinGet upgrades failed for $($failedIds -join ', ')" }
+}
+
+function _WinGetUpgradeSucceeded($Code)
+{
+    # An app may have updated itself since the preview.
+    if ($Code -in @(0, 0x8A15002B, 0x8A150061)) { return $true }
+    if ($Code -in @(3010, 1641, 0x8A150109, 0x8A15010B)) {
+        Write-Host "WinGet reported a required or initiated restart." -ForegroundColor Yellow
+        return $true
+    }
+    return $false
 }
 
 function _WingetUpgradePackages
 {
-    @(Get-WinGetPackage -Source winget | Where-Object { $_.IsUpdateAvailable })
+    @(Get-WinGetPackage -Source winget -ErrorAction Stop | Where-Object { $_.IsUpdateAvailable })
 }
 
 # ==============================================================================
@@ -555,7 +571,7 @@ function upp
 {
     param([switch]$all)
 
-    $updates = @(Get-WinGetPackage -Source winget | Where-Object { $_.IsUpdateAvailable })
+    $updates = @(_WingetUpgradePackages)
     if (-not $updates.Count) { Write-Host "Up to date" -ForegroundColor Green; return }
 
     $allIds = $updates | Select-Object -ExpandProperty Id
@@ -583,17 +599,18 @@ function upp
 
     if ($all)
     {
-        # One winget process walks the whole list: no per-package process
-        # spawn (its own pacing), same installer behaviour as the per-id loop
-        # (--interactive), and --include-unknown matches what IsUpdateAvailable
-        # surfaced above. Failures on one package do not stop the others.
-        Write-Host ""
-        winget upgrade --all --include-unknown --interactive --accept-package-agreements --accept-source-agreements
-        [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory("winget upgrade --all --include-unknown --interactive --accept-package-agreements --accept-source-agreements")
+        # Keep a single WinGet process and allow apps with unknown installed versions.
+        Write-Host "WinGet may also update apps with unknown versions." -ForegroundColor Gray
+        $options = @('upgrade', '--all', '--source', 'winget', '--include-unknown', '--interactive',
+                     '--accept-package-agreements', '--accept-source-agreements')
+        winget @options
+        $code = $LASTEXITCODE
+        [Microsoft.PowerShell.PSConsoleReadLine]::AddToHistory("winget $($options -join ' ')")
+        if (-not (_WinGetUpgradeSucceeded $code)) { throw "WinGet upgrade failed (exit $code)" }
     }
     else
     {
-        _WingetAction -Verb "upgrade" -Ids $ids
+        _WingetAction -Verb "upgrade" -Ids $ids -ExtraArgs @('--source', 'winget')
     }
 }
 
@@ -644,6 +661,60 @@ function _ShowGitUpdateStatus
     }
 }
 
+function _ShowWinGetUpdates($wingetJob)
+{
+    $packages = $null
+    if ($wingetJob)
+    {
+        try {
+            $packages = @(Receive-Job $wingetJob -Wait -ErrorAction Stop)
+            if ($wingetJob.State -ne 'Completed') { $packages = $null }
+        } catch { $packages = $null }
+        Remove-Job $wingetJob -Force -ErrorAction SilentlyContinue
+    }
+    if ($null -eq $packages) { $packages = @(_WingetUpgradePackages) }
+    if ($packages.Count -gt 0) {
+        foreach ($p in $packages) {
+            $new = if ($p.AvailableVersions -and $p.AvailableVersions.Count -gt 0) { $p.AvailableVersions[0] } else { "?" }
+            Write-Host "-> $($p.Id) " -ForegroundColor Yellow -NoNewline
+            Write-Host "[$($p.InstalledVersion) -> $new]" -ForegroundColor White
+        }
+        Write-Host ""
+        Write-Host "$($packages.Count) update(s) available" -ForegroundColor Yellow
+    } else {
+        Write-Host "Up to date" -ForegroundColor Green
+    }
+}
+
+function _ShowStoreUpdates
+{
+    $lines = @(store updates --format jsonl)
+    if ($LASTEXITCODE -ne 0) { throw "Store CLI exited with code $LASTEXITCODE" }
+    $completed = $null
+    $updates = foreach ($line in $lines) {
+        if (-not $line.Trim()) { continue }
+        $event = $line | ConvertFrom-Json -ErrorAction Stop
+        switch ($event.type) {
+            'item' {
+                if ($event.data.status -eq 'StoreUpdateAvailable') {
+                    $name = $event.data.displayName ?? $event.data.packageId
+                    if (-not $name) { throw 'Store returned an unnamed update' }
+                    $name
+                }
+            }
+            'error' { throw ($event.data.message ?? 'Store reported an error') }
+            'completed' { $completed = $event.data }
+        }
+    }
+    if ($completed.status -ne 'succeeded' -or $completed.partial -or
+        $null -eq $completed.count -or $completed.count -ne @($updates).Count) {
+        throw 'Store returned incomplete update results'
+    }
+    if (-not $updates) { Write-Host "Up to date" -ForegroundColor Green; return }
+    foreach ($name in $updates) { Write-Host "-> $name" -ForegroundColor Yellow }
+    Write-Host "$($completed.count) update(s) available" -ForegroundColor Yellow
+}
+
 function cup
 {
     # The slow independent checks below fan out first: Start-ThreadJob adds
@@ -659,7 +730,7 @@ function cup
         # runspace, so the functions they need must come from files.
         $wingetJob = try { Start-ThreadJob {
             Import-Module Microsoft.WinGet.Client -ErrorAction Stop
-            @(Get-WinGetPackage -Source winget | Where-Object { $_.IsUpdateAvailable })
+            @(Get-WinGetPackage -Source winget -ErrorAction Stop | Where-Object { $_.IsUpdateAvailable })
         } } catch { $null }
         $foxJob = try { Start-ThreadJob {
             $ConfigPath = $using:ConfigPath
@@ -673,30 +744,16 @@ function cup
     }
 
     Write-Host "`n>GitGet" -ForegroundColor Blue
-    gitget check
+    try { gitget check }
+    catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
 
     Write-Host "`n>Winget" -ForegroundColor Blue
-    $packages = $null
-    if ($wingetJob)
-    {
-        try { $packages = @(Receive-Job $wingetJob -Wait -ErrorAction Stop) } catch { $packages = $null }
-        Remove-Job $wingetJob -Force -ErrorAction SilentlyContinue
-    }
-    if ($null -eq $packages) { $packages = @(_WingetUpgradePackages) }
-    if ($packages.Count -gt 0) {
-        foreach ($p in $packages) {
-            $new = if ($p.AvailableVersions -and $p.AvailableVersions.Count -gt 0) { $p.AvailableVersions[0] } else { "?" }
-            Write-Host "-> $($p.Id) " -ForegroundColor Yellow -NoNewline
-            Write-Host "[$($p.InstalledVersion) -> $new]" -ForegroundColor White
-        }
-        Write-Host ""
-        Write-Host "$($packages.Count) update(s) available" -ForegroundColor Yellow
-    } else {
-        Write-Host "Up to date" -ForegroundColor Green
-    }
+    try { _ShowWinGetUpdates $wingetJob }
+    catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
 
     Write-Host "`n>Microsoft Store" -ForegroundColor Blue
-    'n' | store updates
+    try { _ShowStoreUpdates }
+    catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
 
     Write-Host "`n>Betterfox" -ForegroundColor Blue
     try
@@ -797,17 +854,33 @@ function cup
 
 function upall
 {
+    $sectionFailures = [System.Collections.Generic.List[string]]::new()
+    function _RunUpdateSection($Label, [scriptblock]$Action)
+    {
+        try { & $Action }
+        catch {
+            $sectionFailures.Add($Label)
+            Write-Host "$Label failed: $($_.Exception.Message)" -ForegroundColor Red
+        }
+    }
+
     # gitget update pauses any tunnel it hosts and restarts them after - it
     # must run alone, before anything else.
     Write-Host "`n>GitGet Update" -ForegroundColor Blue
-    gitget update -All
+    _RunUpdateSection 'GitGet' {
+        gitget update -All
+        if ($LASTEXITCODE -ne 0) { throw "One or more apps could not be checked or updated" }
+    }
 
     Write-Host "`n>Winget Updates" -ForegroundColor Blue
-    winget source update
+    _RunUpdateSection 'WinGet source' {
+        winget source update --name winget
+        if ($LASTEXITCODE -ne 0) { throw "Source refresh exited with code $LASTEXITCODE" }
+    }
     Write-Host ""
-    upp -all
+    _RunUpdateSection 'WinGet' { upp -all }
 
-    # The remaining independent steps overlap while upp and the store run.
+    # The remaining independent steps overlap with Store and font updates.
     # Each job dot-sources this profile (runspaces share no state) and runs
     # the step's silent compute half; when its section is reached the caller
     # prints the result with full colors, in the usual order. upfont stays
@@ -838,24 +911,22 @@ function upall
         return $r
     }
 
-    $upfResult = _ReceiveSection $upfJob
-    if ($upfResult) { upf -Precomputed $upfResult } else { upf }
+    _RunUpdateSection 'Betterfox' { upf -Precomputed (_ReceiveSection $upfJob) }
+    _RunUpdateSection 'Microsoft Store' { ups }
+    _RunUpdateSection 'Martian Mono' { upfont }
+    _RunUpdateSection 'Cloned repos' { uprep -Precomputed (_ReceiveSection $uprepJob -All) }
+    _RunUpdateSection 'Windows Config' { upc -Precomputed (_ReceiveSection $upcJob) }
 
-    ups
-
-    upfont
-
-    $uprepResult = _ReceiveSection $uprepJob -All
-    if ($uprepResult) { uprep -Precomputed $uprepResult } else { uprep }
-
-    $upcResult = _ReceiveSection $upcJob
-    if ($upcResult) { upc -Precomputed $upcResult } else { upc }
+    if ($sectionFailures.Count) {
+        Write-Host "`nFailed sections: $($sectionFailures -join ', ')" -ForegroundColor Red
+    }
 }
 
 function ups
 {
     Write-Host "`n>Store App Updates" -ForegroundColor Blue
     store updates --apply
+    if ($LASTEXITCODE -ne 0) { throw "Store update exited with code $LASTEXITCODE" }
 }
 
 # Does the betterfox work silently and returns per-profile outcomes - upf
@@ -899,29 +970,23 @@ function upf
     param([hashtable]$Precomputed)
 
     Write-Host "`n>Betterfox - Firefox user.js Update" -ForegroundColor Blue
-    try
+    $r = if ($Precomputed) { $Precomputed } else { _UpfCompute }
+    if ($r.Status -eq 'none')
+    { Write-Host "No Firefox profiles found" -ForegroundColor Yellow; return }
+
+    $failed = 0
+    foreach ($res in @($r.Results))
     {
-        $r = if ($Precomputed) { $Precomputed } else { _UpfCompute }
-        if ($r.Status -eq 'none')
-        { Write-Host "No Firefox profiles found" -ForegroundColor Red; return }
-
-        $updated = 0; $failed = 0
-        foreach ($res in @($r.Results))
-        {
-            if ($res.Outcome -eq 'updated')
-            { Write-Host "Updated profile: $($res.Name)" -ForegroundColor Green; $updated++ }
-            else
-            { Write-Host "Failed profile: $($res.Name)" -ForegroundColor Red; $failed++ }
-        }
-
-        if ($r.Current -gt 0)
-        { Write-Host "$($r.Current) profile(s) already up to date" -ForegroundColor Green }
-
-        if ($updated -eq 0 -and $failed -gt 0)
-        { Write-Host "Failed to update profile(s)" -ForegroundColor Red }
+        if ($res.Outcome -eq 'updated')
+        { Write-Host "Updated profile: $($res.Name)" -ForegroundColor Green }
+        else
+        { Write-Host "Failed profile: $($res.Name)" -ForegroundColor Red; $failed++ }
     }
-    catch
-    { Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red }
+
+    if ($r.Current -gt 0)
+    { Write-Host "$($r.Current) profile(s) already up to date" -ForegroundColor Green }
+
+    if ($failed) { throw "$failed profile(s) could not be updated" }
 }
 
 function upfont
@@ -929,10 +994,12 @@ function upfont
     Write-Host "`n>Martian Mono Nerd Font Update" -ForegroundColor Blue
     gsudo {
         param($configPath)
+        $ErrorActionPreference = 'Stop'
         . "$configPath\helpers\font-install.ps1"
         $r = Install-MartianMonoFont -Update
         if (-not $r.Success) {
             Write-Host "Font update failed: $($r.Error)" -ForegroundColor Red
+            exit 1
         }
         elseif ($r.UpToDate) {
             Write-Host "Font already up to date." -ForegroundColor Green
@@ -946,6 +1013,7 @@ function upfont
             Write-Host "Restart terminal apps to pick up new font glyphs" -ForegroundColor Yellow
         }
     } -args $ConfigPath
+    if ($LASTEXITCODE -ne 0) { throw "Font update exited with code $LASTEXITCODE" }
 }
 
 # Runs the config pull silently - upc prints it standalone, and upall's
@@ -964,7 +1032,7 @@ function upc
     $r = if ($Precomputed) { $Precomputed } else { _UpcCompute }
     @($r.Output) | ForEach-Object { Write-Host "$_" }
     if (-not $r.Ok)
-    { Write-Host "Windows Config update failed" -ForegroundColor Red; return }
+    { throw "Configuration pull failed" }
     Write-Host "`n'reload' to apply changes" -ForegroundColor Yellow
 }
 
@@ -1027,7 +1095,8 @@ function uprep
             }
         }
     }
-    if (-not $anyUpdated -and -not $failed) { Write-Host "Up to date" -ForegroundColor Green }
+    if ($failed) { throw "One or more repository pulls failed" }
+    if (-not $anyUpdated) { Write-Host "Up to date" -ForegroundColor Green }
 }
 
 function topgrade {gsudo topgrade $args }
