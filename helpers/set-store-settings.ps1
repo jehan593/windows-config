@@ -18,13 +18,17 @@ try {
     $settings = $data.LocalSettings
     Set-StorePreference $settings.Values 'UpdateAppsAutomatically'
     Set-StorePreference $settings.Values 'VideoAutoplay'
-    $persistent = $settings.Containers['PersistentSettings']
-    if (-not $Reset -and $null -eq $persistent) {
+    if ($Reset) {
+        # Windows PowerShell's indexer can return null for an existing WinRT container.
+        # TryGetValue returns the container through its second (out) argument.
+        $containers = [Collections.Generic.IReadOnlyDictionary[string,Windows.Storage.ApplicationDataContainer]]
+        $lookup = @('PersistentSettings', $null)
+        if (!$containers.GetMethod('TryGetValue').Invoke($settings.Containers, $lookup)) { return }
+        $persistent = $lookup[1]
+    } else {
         $persistent = $settings.CreateContainer('PersistentSettings', 'Always')
     }
-    if ($null -ne $persistent) {
-        Set-StorePreference $persistent.Values 'PersonalizationEnabled'
-    }
+    Set-StorePreference $persistent.Values 'PersonalizationEnabled'
 } catch {
     Write-Warning "Failed to configure Microsoft Store: $_"
     exit 1

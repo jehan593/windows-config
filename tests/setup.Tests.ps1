@@ -113,6 +113,30 @@ function Assert($condition, $message) {
 
 $script:setupResults = [Collections.Generic.List[object]]::new()
 $colors = @{Failed='Red';Succeeded='Green';Warning='Yellow';Current='Gray';Skipped='Yellow';Restart='Yellow'}
+& {
+    $calls = [Collections.Generic.List[string]]::new()
+    function TestDism {
+        $calls.Add("$args")
+        $script:LASTEXITCODE = 0
+    }
+    $inventory = @(
+        'Capability Identity : Hello.Face.20134~~~~0.0.1.0', 'State : Uninstall Pending'
+        'Capability Identity : MathRecognizer~~~~0.0.1.0', 'State : Install Pending'
+        'Capability Identity : OpenSSH.Server~~~~0.0.1.0', 'State : Installed'
+        'Capability Identity : App.StepsRecorder~~~~0.0.1.0', 'State : Not Present'
+    )
+    Invoke-CapabilityRemoval $inventory TestDism 6>$null
+    Assert (!$calls.Count -and ($script:setupResults.Status -join ',') -eq 'Restart,Restart') 'Pending changes must report a restart without another removal'
+    Assert ($script:setupResults[0].Name -eq 'Hello.Face' -and $script:setupResults[0].Detail -eq 'Uninstall Pending') 'Lost pending removal details'
+    $script:setupResults.Clear()
+    Invoke-CapabilityRemoval ($inventory -replace '(Uninstall|Install) Pending','Not Present') TestDism 6>$null
+    Assert (!$calls.Count -and ($script:setupResults.Status -join ',') -eq 'Current') 'Absent features should be current'
+    $script:setupResults.Clear()
+    Invoke-CapabilityRemoval ($inventory -replace 'Uninstall Pending','Installed') TestDism 6>$null
+    Assert ($calls.Count -eq 1 -and $calls[0] -like '*/Remove-Capability /CapabilityName:Hello.Face.20134~~~~0.0.1.0 /NoRestart' -and
+        ($script:setupResults.Status -join ',') -eq 'Succeeded,Restart') 'Mixed inventory should remove only installed targets'
+    $script:setupResults.Clear()
+}
 Invoke-SetupStep Mock 'Failed operation' { Write-Error 'simulated error' } 6>$null
 Invoke-SetupStep Mock 'Continued' { } 6>$null
 foreach ($status in 'Skipped','Warning','Restart','Current') { Add-SetupResult Mock Test $status 6>$null }

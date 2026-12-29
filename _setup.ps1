@@ -79,17 +79,41 @@ Write-Host ""
 . "$ConfigPath\helpers\font-install.ps1"
 . "$ConfigPath\helpers\repo-list.ps1"
 
+function Invoke-CapabilityRemoval($Inventory, $Dism) {
+    $removeCapabilities = @(
+        'Microsoft.Wallpapers.Extended'
+        'Hello.Face'
+        'Browser.InternetExplorer'
+        'MathRecognizer'
+        'Microsoft.Windows.Notepad.System'
+        'App.StepsRecorder'
+        'Media.WindowsMediaPlayer'
+        'Microsoft.Windows.PowerShell.ISE'
+    )
+    $found = $false
+    $name = $null
+    foreach ($line in $Inventory) {
+        if ($line -match '^Capability Identity : (\S+)') { $name = $Matches[1] }
+        if (!$name -or $line.Trim() -notmatch '^State : (Installed|Uninstall Pending|Install Pending)$') { continue }
+        $state = $Matches[1]
+        $id = ($name -split '~', 2)[0] -replace '^Hello\.Face\.\d+$', 'Hello.Face'
+        if ($id -notin $removeCapabilities) { continue }
+
+        $found = $true
+        if ($state -ne 'Installed') {
+            Add-SetupResult Features $id Restart $state
+            continue
+        }
+        Write-Host "Removing $id..." -ForegroundColor Yellow
+        & $Dism /English /Online /Remove-Capability "/CapabilityName:$name" /NoRestart
+        if ($LASTEXITCODE -eq 3010) { Add-SetupResult Features $id Restart }
+        elseif ($LASTEXITCODE -ne 0) { Add-SetupResult Features $id Failed "DISM exit $LASTEXITCODE" }
+        else { Add-SetupResult Features $id Succeeded }
+    }
+    if (!$found) { Add-SetupResult Features 'Selected features absent' Current }
+}
+
 Write-Host "`n>Windows Optional Features" -ForegroundColor Blue
-$removeCapabilities = @(
-    'Microsoft.Wallpapers.Extended'
-    'Hello.Face'
-    'Browser.InternetExplorer'
-    'MathRecognizer'
-    'Microsoft.Windows.Notepad.System'
-    'App.StepsRecorder'
-    'Media.WindowsMediaPlayer'
-    'Microsoft.Windows.PowerShell.ISE'
-)
 $dism = "$env:SystemRoot\System32\dism.exe"
 Write-Host "Checking installed Windows capabilities..." -ForegroundColor Gray
 $inventory = & $dism /English /Online /Get-Capabilities
@@ -97,22 +121,7 @@ if ($LASTEXITCODE -ne 0 -or -not ($inventory -match '^Capability Identity : ')) 
     Add-SetupResult Features 'DISM inventory' Failed "Cannot list capabilities (exit $LASTEXITCODE)"
 }
 else {
-    $found = $false
-    $name = $null
-    foreach ($line in $inventory) {
-        if ($line -match '^Capability Identity : (\S+)') { $name = $Matches[1] }
-        if (!$name -or $line.Trim() -ne 'State : Installed') { continue }
-        $id = ($name -split '~', 2)[0] -replace '^Hello\.Face\.\d+$', 'Hello.Face'
-        if ($id -notin $removeCapabilities) { continue }
-
-        $found = $true
-        Write-Host "Removing $id..." -ForegroundColor Yellow
-        & $dism /English /Online /Remove-Capability "/CapabilityName:$name" /NoRestart
-        if ($LASTEXITCODE -eq 3010) { Add-SetupResult Features $id Restart }
-        elseif ($LASTEXITCODE -ne 0) { Add-SetupResult Features $id Failed "DISM exit $LASTEXITCODE" }
-        else { Add-SetupResult Features $id Succeeded }
-    }
-    if (!$found) { Add-SetupResult Features 'Selected features absent' Current }
+    Invoke-CapabilityRemoval $inventory $dism
 }
 
 Write-Host "`n>PowerShell Modules" -ForegroundColor Blue
