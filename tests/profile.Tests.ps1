@@ -203,19 +203,52 @@ Path=../Firefox/Profiles/ignored
         }
     }
     function Get-PhysicalDisk { [pscustomobject]@{HealthStatus='Healthy';FriendlyName='Example'} }
+    $timeService = [pscustomobject]@{ Status='Running'; StartType='Manual' }
+    function Get-Service { [CmdletBinding()] param($Name) if ($Name -eq 'W32Time') { $timeService } }
     function Get-WinEvent {
-        [CmdletBinding()] param($FilterHashtable)
+        [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+        if ($FilterHashtable.LogName -eq 'Microsoft-Windows-Time-Service/Operational') {
+            if ($FilterHashtable.Id -ne 261 -or $MaxEvents -ne 1) { throw 'Expected latest time adjustment' }
+            if ($syncTime) { return [pscustomobject]@{ TimeCreated=$syncTime } }
+            Write-Error 'No matches' -ErrorId NoMatchingEventsFound
+        }
         if ($failQuery) { Write-Error 'Access denied' }
+        if ($eventRows) { return $eventRows }
         Write-Error 'No matches' -ErrorId NoMatchingEventsFound
     }
     function Test-Path { $false }
-    function w32tm { $script:LASTEXITCODE=0; 'synced' }
+    $liveStatus = 'synced'
+    function w32tm { $script:LASTEXITCODE=0; $liveStatus }
     $failQuery = $true
     $message = syscheck 6>&1 | Out-String
     Assert ($message -match 'Failed services\s+could not' -and $message -match 'Events\s+could not') 'Query failure treated as an empty result'
     Assert ($message -notmatch 'All checks passed') 'Failed queries gave a clean bill of health'
     $failQuery = $false
     Assert ((syscheck 6>&1 | Out-String) -match 'All checks passed') 'Empty event query treated as a failure'
+    $eventRows = @(
+        [pscustomobject]@{ TimeCreated=[datetime]'2026-12-30 13:15:17'; LogName='System'; ProviderName='Microsoft-Windows-Test'; Id=2042; Level=2; Message="Config read failed`r`nError:`tAccess denied" }
+        [pscustomobject]@{ TimeCreated=[datetime]'2026-12-30 13:15:01'; LogName='Application'; ProviderName='Example'; Id=17; Level=1; Message=$null }
+    )
+    $message = syscheck 6>&1 | Out-String
+    Assert ($message.Contains('13:15:17  System · Test [2042]') -and $message.Contains('Config read failed Error: Access denied')) 'Event details missing or split across lines'
+    Assert ($message.Contains('13:15:01  Application · Example [17]') -and $message.Contains('No message available')) 'Missing description hid a critical event'
+    Assert ($message.Contains('2 error(s) this boot') -and $message.Contains('1 warning(s)')) 'Event details changed the summary count'
+
+    $liveStatus = 'not synchronized'
+    $syncTime = (Get-Date).AddMinutes(-87)
+    Assert ((syscheck 6>&1 | Out-String) -match '!\s+Clock\s+not synced') 'Old sync hid a live clock warning'
+    $timeService.Status = 'Stopped'
+    $message = syscheck 6>&1 | Out-String
+    Assert ($message -match '✓\s+Clock\s+last synced 1h 27m ago' -and $message.Contains('1 warning(s)')) 'Idle time service produced a false warning'
+    $timeService.StartType = 'Disabled'
+    Assert ((syscheck 6>&1 | Out-String) -match '!\s+Clock\s+Windows Time is disabled') 'Disabled time service reported healthy'
+    $timeService.StartType = 'Manual'
+    $syncTime = (Get-Date).AddDays(-8)
+    Assert ((syscheck 6>&1 | Out-String) -match '!\s+Clock\s+last synced 8d') 'Stale sync reported healthy'
+    $syncTime = (Get-Date).AddHours(1)
+    Assert ((syscheck 6>&1 | Out-String) -match '!\s+Clock\s+could not verify') 'Future sync reported healthy'
+    $syncTime = $null
+    Assert ((syscheck 6>&1 | Out-String) -match '!\s+Clock\s+could not be checked') 'Absent clock history reported healthy'
 
     # Only run the native-command checks, never the deletion or elevation code.
     function gsudo($block) {

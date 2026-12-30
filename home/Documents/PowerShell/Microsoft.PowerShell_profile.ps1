@@ -442,6 +442,38 @@ function _SyscheckRow($level, $label, $value)
     Write-Host ("  {0}  {1,-16} {2}" -f $icon, $label, $value) -ForegroundColor $color
 }
 
+function _SyscheckClock
+{
+    $service = Get-Service -Name W32Time -ErrorAction Stop
+    if ($service.StartType -eq 'Disabled') {
+        _SyscheckRow warn "Clock" "Windows Time is disabled"
+        return
+    }
+    if ($service.Status -eq 'Stopped') {
+        # Windows Time can stop after syncing. Event 261 records a clock adjustment.
+        $last = Get-WinEvent -FilterHashtable @{
+            LogName = 'Microsoft-Windows-Time-Service/Operational'; Id = 261
+        } -MaxEvents 1 -ErrorAction Stop
+        $now = Get-Date
+        if (!$last.TimeCreated -or $last.TimeCreated -gt $now) {
+            _SyscheckRow warn "Clock" "could not verify last sync"
+            return
+        }
+        $age = $now - $last.TimeCreated
+        $elapsed = if ($age.Days) { "$($age.Days)d $($age.Hours)h" }
+                   elseif ($age.Hours) { "$($age.Hours)h $($age.Minutes)m" }
+                   else { "$($age.Minutes)m" }
+        $level = if ($age.TotalDays -gt 7) { 'warn' } else { 'ok' }
+        _SyscheckRow $level "Clock" "last synced $elapsed ago"
+        return
+    }
+
+    $timeStatus = (w32tm /query /status 2>$null) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or -not $timeStatus) { _SyscheckRow warn "Clock" "could not be checked" }
+    elseif ($timeStatus -match 'not synchronized') { _SyscheckRow warn "Clock" "not synced" }
+    else { _SyscheckRow ok "Clock" "synced" }
+}
+
 function syscheck
 {
     $script:syscheckLevels = @()
@@ -535,28 +567,33 @@ function syscheck
     }
     catch { _SyscheckRow warn "Restart" "could not be checked" }
 
-    try {
-        $timeStatus = (w32tm /query /status 2>$null) -join "`n"
-        if ($LASTEXITCODE -ne 0 -or -not $timeStatus) { _SyscheckRow warn "Clock" "could not be checked" }
-        elseif ($timeStatus -match 'not synchronized') { _SyscheckRow warn "Clock" "not synced" }
-        else { _SyscheckRow ok "Clock" "synced" }
-    }
+    try { _SyscheckClock }
     catch { _SyscheckRow warn "Clock" "could not be checked" }
 
-    $errCount = $null
+    $bootErrors = $null
     if ($os.LastBootUpTime) {
         try {
-            $errCount = @(Get-WinEvent -FilterHashtable @{
+            $bootErrors = @(Get-WinEvent -FilterHashtable @{
                 LogName = 'System', 'Application'; Level = 1, 2; StartTime = $os.LastBootUpTime
-            } -ErrorAction Stop).Count
+            } -ErrorAction Stop)
         }
         catch {
             # Get-WinEvent raises this specific error for a successful empty query.
-            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound,*') { $errCount = 0 }
+            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound,*') { $bootErrors = @() }
         }
     }
-    if ($null -eq $errCount) { _SyscheckRow warn "Events" "could not be checked" }
-    elseif ($errCount -gt 0) { _SyscheckRow warn "Events" "$errCount error(s) this boot (Event Viewer)" }
+    if ($null -eq $bootErrors) { _SyscheckRow warn "Events" "could not be checked" }
+    elseif ($bootErrors.Count) {
+        _SyscheckRow warn "Events" "$($bootErrors.Count) error(s) this boot"
+        foreach ($entry in $bootErrors) {
+            $source = $entry.ProviderName -replace '^Microsoft-Windows-', ''
+            $message = ([string]$entry.Message -replace '[\s\p{Cc}]+', ' ').Trim()
+            if (!$message) { $message = 'No message available' }
+            $color = if ($entry.Level -eq 1) { 'Red' } else { 'Yellow' }
+            Write-Host ("     {0:HH:mm:ss}  {1} · {2} [{3}]" -f $entry.TimeCreated, $entry.LogName, $source, $entry.Id) -ForegroundColor $color
+            Write-Host "       $message" -ForegroundColor Gray
+        }
+    }
     else { _SyscheckRow ok "Events" "no errors this boot" }
 
     $bad = @($script:syscheckLevels | Where-Object { $_ -eq 'bad' }).Count
