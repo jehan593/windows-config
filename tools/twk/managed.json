@@ -437,7 +437,7 @@
       {
         "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxSuggest",
         "values": [
-          { "name": "ImproveSuggest", "type": "DWord", "value": 0 },
+          { "name": "OnlineEnabled", "type": "DWord", "value": 0 },
           { "name": "SponsoredSuggestions", "type": "DWord", "value": 0 }
         ]
       }
