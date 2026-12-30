@@ -16,6 +16,13 @@ In reviews using this file, briefly mention relevant standing preferences as int
 - Restore saved Windows Terminal settings, managed registry values and service startup preferences on reset. Preserve later edits and leave untracked settings alone.
 - Keep the UTC hardware clock tweak in the normal `twk` confirmation. Do not add a separate prompt for it.
 
+## Twin projects
+
+- [jehan593/termux-config](https://github.com/jehan593/termux-config) — the owner's Termux setup on Android
+- [jehan593/arch-config](https://github.com/jehan593/arch-config) — the owner's Arch Linux setup with Cinnamon
+
+When reviewing or changing shared workflows such as setup, reset, dotfiles, or CLI tools, consult the relevant twin projects. Keep familiar commands and behavior consistent where practical, and account for Windows-specific needs.
+
 ## Review priorities
 
 1. **Do the existing tweaks still work?** Start with the local tweaks and their intended effects. Check whether each method still works on the installed Windows edition, build, and app versions. Flag obsolete, ignored, redundant, or conflicting settings. Explain which approaches to keep or replace and why. Distinguish a saved setting from a verified effect.
