@@ -11,6 +11,7 @@ When the owner asks to leave something alone, record the decision here so it car
 In reviews using this file, briefly mention relevant standing preferences as intentional choices. Leave them out of the proposed fixes and preserve them unless the owner asks to revisit them. Report any separate, concrete failure you find.
 
 - WinGet and GitGet may both track the same app. Either can update it first. Avoid ownership filters, exclusions or pins solely to prevent this overlap.
+- Check for NVIDIA driver updates only. Leave the NVCleanstall app itself alone and install drivers through NVCleanstall. A check in `cup` is sufficient if `upall` cannot use that workflow cleanly.
 - Keep Microsoft Store automatic updates and Delivery Optimization peer sharing editable. Preserve the existing setup preferences and avoid policies that lock the controls.
 - Keep Codex setup scoped to the standalone profile. The extra T3-managed profiles are temporary.
 - Restore saved Windows Terminal settings, managed registry values and service startup preferences on reset. Preserve later edits and leave untracked settings alone.

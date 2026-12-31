@@ -21,6 +21,20 @@ function Get-PsModules
     return @("Microsoft.WinGet.Client", "Terminal-Icons")
 }
 
+function _WingetUpgradePackages([switch]$ForBulk)
+{
+    $packages = @(Get-WinGetPackage -Source winget -ErrorAction Stop)
+    $excluded = 'TechPowerUp.NVCleanstall'
+    $updates = @($packages | Where-Object { $_.IsUpdateAvailable -and $_.Id -ne $excluded })
+    if ($ForBulk -and $updates.Count -and $excluded -in $packages.Id) {
+        # WinGet resolves --all independently of our displayed list. A blocking
+        # pin also protects unknown versions and is idempotent on repeat runs.
+        $null = winget pin add --source winget --id $excluded --exact --blocking --disable-interactivity
+        if ($LASTEXITCODE) { throw "Cannot protect $excluded from bulk upgrade (exit $LASTEXITCODE)" }
+    }
+    $updates
+}
+
 # Setup and interactive package commands share the same WinGet exit codes.
 function Get-WinGetOutcome([int]$Code, [string]$Verb)
 {

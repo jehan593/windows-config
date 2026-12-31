@@ -152,11 +152,6 @@ function _WinGetSucceeded($Code, $Verb)
     return $outcome -ne 'Failed'
 }
 
-function _WingetUpgradePackages
-{
-    @(Get-WinGetPackage -Source winget -ErrorAction Stop | Where-Object { $_.IsUpdateAvailable })
-}
-
 # ==============================================================================
 # 4. PROFILE MANAGEMENT
 # ==============================================================================
@@ -704,7 +699,7 @@ function upp
     param([switch]$all)
 
     _RequireApplication winget
-    $updates = @(_WingetUpgradePackages)
+    $updates = @(_WingetUpgradePackages -ForBulk:$all)
     if (-not $updates.Count) { Write-Host "Up to date" -ForegroundColor Green; return }
 
     $allIds = $updates | Select-Object -ExpandProperty Id
@@ -850,6 +845,35 @@ function _ShowStoreUpdates
     Write-Host "$($completed.count) update(s) available" -ForegroundColor Yellow
 }
 
+function _ShowSystemUpdate($Name, $Job, [switch]$Apply, [switch]$Standalone)
+{
+    $title = @{ Office='Microsoft Office'; Windows='Windows Update'; Nvidia='NVIDIA Driver' }[$Name]
+    if ($Standalone) { Write-Host "`n>$title" -ForegroundColor Blue }
+    if ($Job) {
+        try {
+            $result = Receive-Job $Job -Wait -ErrorAction Stop
+            if ($Job.State -ne 'Completed' -or !$result.Text) { throw "$Name check returned no result" }
+        } finally { Remove-Job $Job -Force -ErrorAction SilentlyContinue }
+    } else {
+        $result = & "$ConfigPath\helpers\system-updates.ps1" $Name -Apply:$Apply
+    }
+    if (!$Standalone) {
+        if ($result.Unavailable) { return }
+        Write-Host "`n>$title" -ForegroundColor Blue
+    }
+    Write-Host $result.Text -ForegroundColor $result.Color
+}
+
+function upw
+{
+    _ShowSystemUpdate Windows -Apply -Standalone
+}
+
+function upnv
+{
+    _ShowSystemUpdate Nvidia -Apply -Standalone
+}
+
 function cup
 {
     # The slow independent checks below fan out first: Start-ThreadJob adds
@@ -858,14 +882,18 @@ function cup
     # and silent, and colors are applied when its result is received. The
     # sections keep printing in the usual order; each waits only on its own
     # job. Without ThreadJob (or on a job failure) the check runs inline.
-    $wingetJob = $foxJob = $fontJob = $null
+    $wingetJob = $foxJob = $fontJob = $windowsJob = $officeJob = $null
     if (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue)
     {
         # Jobs dot-source the helpers themselves - no session state crosses a
         # runspace, so the functions they need must come from files.
+        $systemChecks = "$ConfigPath\helpers\system-updates.ps1"
+        $windowsJob = try { Start-ThreadJob { & $using:systemChecks Windows } } catch { $null }
+        $officeJob = try { Start-ThreadJob { & $using:systemChecks Office } } catch { $null }
         $wingetJob = try { Start-ThreadJob {
             Import-Module Microsoft.WinGet.Client -ErrorAction Stop
-            @(Get-WinGetPackage -Source winget -ErrorAction Stop | Where-Object { $_.IsUpdateAvailable })
+            . "$using:ConfigPath\helpers\packages.ps1"
+            _WingetUpgradePackages
         } } catch { $null }
         $foxJob = try { Start-ThreadJob {
             $ConfigPath = $using:ConfigPath
@@ -943,6 +971,13 @@ function cup
         else                 { Write-Host "Check failed: $($r.Error)" -ForegroundColor Red }
     }
     catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
+
+    # NVCleanstall temporarily blocks Windows driver downloads while open.
+    $checks = [ordered]@{ Office=$officeJob; Windows=$windowsJob; Nvidia=$null }
+    foreach ($name in $checks.Keys) {
+        try { _ShowSystemUpdate $name $checks[$name] }
+        catch { Write-Host "$name check failed: $($_.Exception.Message)" -ForegroundColor Red }
+    }
 
     Write-Host "`n>Cloned Repos" -ForegroundColor Blue
     if (-not (Get-Command git -CommandType Application -ErrorAction Ignore)) {
@@ -1058,6 +1093,8 @@ function upall
     _RunUpdateSection 'Martian Mono' { upfont }
     _RunUpdateSection 'Cloned repos' { uprep -Precomputed (_ReceiveSection $uprepJob -All) }
     _RunUpdateSection 'Windows Config' { upc -Precomputed (_ReceiveSection $upcJob) }
+    _RunUpdateSection 'NVIDIA driver' { _ShowSystemUpdate Nvidia -Apply }
+    _RunUpdateSection 'Windows Update' { _ShowSystemUpdate Windows -Apply }
 
     if ($sectionFailures.Count) {
         Write-Host "`nFailed sections: $($sectionFailures -join ', ')" -ForegroundColor Red
