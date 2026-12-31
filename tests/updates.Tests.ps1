@@ -44,7 +44,7 @@ foreach ($file in 'windows-update','nvidia-update','system-updates') {
         if ($broken -eq 'partial') { return '<Version><Available Build="' }
         "<Version><Available Build='$build'/><DeliveryMechanism FFNRoot='$record'/></Version>"
     }
-    function Invoke-RestMethod { $release }
+    function Get-OfficeReleaseFeed { $release }
     Assert ((Get-OfficeUpdate).Color -eq 'Green') 'Matching Office version was missed'
     Assert ((Get-OfficeUpdate).Text -match '^Office Click-to-Run') 'Assumed an Office edition without a product ID'
     $release.latestVersion = '16.0.21000.10000'
@@ -95,7 +95,7 @@ foreach ($file in 'windows-update','nvidia-update','system-updates') {
     function Get-ItemPropertyValue($LiteralPath) {
         if ($LiteralPath -like '*\ProPlus2024Volume - en-us') { 'Office LTSC Professional Plus 2024 - en-us' }
     }
-    function Invoke-RestMethod { throw 'Unexpected network request' }
+    function Get-OfficeReleaseFeed { throw 'Unexpected network request' }
     $result = Get-OfficeUpdate
     Assert ($result.Text -match '^Office LTSC Professional Plus 2024, VisioPro2024Volume  Installed version unknown') 'Office product discovery failed'
     $office.VersionToReport = '16.0.20000.10000'
@@ -143,6 +143,22 @@ foreach ($file in 'windows-update','nvidia-update','system-updates') {
     Assert (!(Get-DriverRecommendation $fields).Newer) 'Driver downgrade offered'
     $fields.CurrentDriverVersion = ''
     Assert ($null -eq (Get-DriverRecommendation $fields)) 'Missing installed driver reported as current'
+}
+
+& {
+    $process = [pscustomobject]@{ HasExited=$false; CloseCalls=0; ExitsOnClose=$true }
+    $process | Add-Member ScriptMethod CloseMainWindow { $this.CloseCalls++; return $true }
+    $process | Add-Member ScriptMethod WaitForExit { param($ms) $this.ExitsOnClose -and $ms -eq 5000 }
+    Close-NVCleanstall $process $null $null
+    Assert ($process.CloseCalls -eq 1) 'Did not request a normal close'
+    $process.ExitsOnClose = $false
+    $message = $null
+    try { Close-NVCleanstall $process $null 'Detection timed out.' } catch { $message = $_.Exception.Message }
+    Assert ($message -like 'Detection timed out. Close NVCleanstall manually*') 'Cleanup hid the detection failure'
+    AssertThrows { Close-NVCleanstall $process $null $null } 'Silent close failure after successful detection'
+    $process.HasExited = $true
+    Close-NVCleanstall $process $null $null
+    Assert ($process.CloseCalls -eq 3) 'Attempted to close an exited process'
 }
 
 & {
@@ -253,6 +269,24 @@ foreach ($file in 'windows-update','nvidia-update','system-updates') {
     Assert ((_ShowSystemUpdate Windows $job 6>&1 | Out-String) -match 'Windows Update\s+Scan result') 'Available check hidden'
     $job.State = 'Failed'
     AssertThrows { _ShowSystemUpdate Office $job } 'Failed check treated as absent'
+
+    # Exercise cup's job and inline error paths without checking real updates.
+    $shellPresent = $true
+    function Get-Command($Name) { $Name -eq 'Start-ThreadJob' }
+    function Start-ThreadJob($Work) { @{ State='Completed'; Work=$Work.ToString() } }
+    function Receive-Job($Job) {
+        if ($Job.Work -match 'Office') { throw 'Office request timed out' }
+        if ($Job.Work -match 'Windows') { return @{ Text='Scan result'; Color='Green' } }
+        [pscustomobject]@{ Success=$true; UpToDate=$true }
+    }
+    function gitget {}
+    function _ShowWinGetUpdates {}
+    function _ShowStoreUpdates {}
+    function _GetBetterfoxProfiles {}
+    function Get-CimInstance { throw 'Close NVCleanstall manually' }
+    $report = cup 6>&1 | Out-String
+    Assert ($report -match '>Microsoft Office\s+Check failed: Office request timed out\s+>Windows Update\s+Scan result') 'Office failure missing its heading or blocked Windows'
+    Assert ($report -match '>NVIDIA Driver\s+Check failed: Close NVCleanstall manually\s+>Cloned Repos') 'Driver failure missing its heading or blocked repositories'
 }
 
 & {

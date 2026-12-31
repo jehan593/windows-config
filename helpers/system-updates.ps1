@@ -30,6 +30,15 @@ function Get-OfficeDescriptorPath($Config) {
     return [IO.Path]::Combine($dir, 'Updates\Detection\Version\VersionDescriptor.xml')
 }
 
+function Get-OfficeReleaseFeed {
+    # curl can try IPv4 while an IPv6 connection is still pending.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $url = 'https://clients.config.office.net/releases/v1.0/OfficeReleases'
+    $response = @(& "$env:SystemRoot\System32\curl.exe" --disable --fail --silent --show-error --max-time 15 $url 2>&1)
+    if ($LASTEXITCODE -ne 0) { throw "Office release feed request failed (curl $LASTEXITCODE). $($response[-1])" }
+    $response | ConvertFrom-Json -ErrorAction Stop
+}
+
 # Read Click-to-Run's own detection record separately from the published channel.
 function Get-OfficeUpdate {
     $ErrorActionPreference = 'Stop'
@@ -71,7 +80,7 @@ function Get-OfficeUpdate {
     if ($detected -gt $installed) {
         return @{ Text="$product [$installed -> $detected]  Detected by Office. Use Update Now in Office."; Color='Yellow' }
     }
-    $feed = Invoke-RestMethod 'https://clients.config.office.net/releases/v1.0/OfficeReleases' -TimeoutSec 15
+    $feed = Get-OfficeReleaseFeed
     $channels = @($feed | Where-Object {
         $_.officeVersions -and ([uri]$_.officeVersions[0].cdnBaseUrl).AbsolutePath.TrimEnd('/') -eq "/pr/$channelId"
     })

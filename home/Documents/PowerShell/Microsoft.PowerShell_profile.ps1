@@ -849,18 +849,22 @@ function _ShowSystemUpdate($Name, $Job, [switch]$Apply, [switch]$Standalone)
 {
     $title = @{ Office='Microsoft Office'; Windows='Windows Update'; Nvidia='NVIDIA Driver' }[$Name]
     if ($Standalone) { Write-Host "`n>$title" -ForegroundColor Blue }
-    if ($Job) {
-        try {
+    try {
+        if ($Job) {
             $result = Receive-Job $Job -Wait -ErrorAction Stop
             if ($Job.State -ne 'Completed' -or !$result.Text) { throw "$Name check returned no result" }
-        } finally { Remove-Job $Job -Force -ErrorAction SilentlyContinue }
-    } else {
-        $result = & "$ConfigPath\helpers\system-updates.ps1" $Name -Apply:$Apply
+        } else {
+            $result = & "$ConfigPath\helpers\system-updates.ps1" $Name -Apply:$Apply
+        }
+        if (!$Standalone -and $result.Unavailable) { return }
+    } catch {
+        # Bulk commands defer the title until we know the section isn't absent.
+        if (!$Standalone) { Write-Host "`n>$title" -ForegroundColor Blue }
+        throw
+    } finally {
+        if ($Job) { Remove-Job $Job -Force -ErrorAction SilentlyContinue }
     }
-    if (!$Standalone) {
-        if ($result.Unavailable) { return }
-        Write-Host "`n>$title" -ForegroundColor Blue
-    }
+    if (!$Standalone) { Write-Host "`n>$title" -ForegroundColor Blue }
     Write-Host $result.Text -ForegroundColor $result.Color
 }
 
@@ -976,7 +980,7 @@ function cup
     $checks = [ordered]@{ Office=$officeJob; Windows=$windowsJob; Nvidia=$null }
     foreach ($name in $checks.Keys) {
         try { _ShowSystemUpdate $name $checks[$name] }
-        catch { Write-Host "$name check failed: $($_.Exception.Message)" -ForegroundColor Red }
+        catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
     }
 
     Write-Host "`n>Cloned Repos" -ForegroundColor Blue

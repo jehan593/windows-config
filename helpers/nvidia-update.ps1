@@ -18,6 +18,23 @@ function Get-DriverRecommendation($Fields) {
     return @{ Text="$name [$current]  Newer than the recommended $best"; Color='Gray' }
 }
 
+function Close-NVCleanstall($Process, $Window, $Failure) {
+    if ($Process.HasExited) { return }
+    try {
+        $pattern = $null
+        if ($Window -and $Window.TryGetCurrentPattern([Windows.Automation.WindowPattern]::Pattern,[ref]$pattern)) {
+            $pattern.Close()
+        } else {
+            [void]$Process.CloseMainWindow()
+        }
+        if ($Process.WaitForExit(5000)) { return }
+    } catch {
+        if ($Process.HasExited) { return }
+        $Failure = "$Failure $($_.Exception.Message)".Trim()
+    }
+    throw "$Failure Close NVCleanstall manually to resume Windows driver updates.".Trim()
+}
+
 function Invoke-NvidiaUpdate([string]$Exe, [switch]$Apply) {
     # Recheck the selected file inside the elevated process before launching it.
     if ($Exe -notmatch '^[A-Z]:\\' -or [IO.Path]::GetFileName($Exe) -ne 'NVCleanstall.exe') {
@@ -33,12 +50,15 @@ function Invoke-NvidiaUpdate([string]$Exe, [switch]$Apply) {
         return @{ Text='NVCleanstall is already open. Check its first page.'; Color='Yellow' }
     }
     $handoff = $false
+    $failure = $null
+    $result = $null
     $window = $null
     $process = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
     try {
         $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty,$process.Id)
         $timer = [Diagnostics.Stopwatch]::StartNew()
-        while ($timer.Elapsed.TotalSeconds -lt 30) {
+        # Allow slow IPv6 fallback while leaving time to close within the 60s helper limit.
+        while ($timer.Elapsed.TotalSeconds -lt 50) {
             Start-Sleep -Milliseconds 500
             if ($process.HasExited) { throw 'NVCleanstall exited before detecting the driver' }
             $window = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$condition)
@@ -61,21 +81,18 @@ function Invoke-NvidiaUpdate([string]$Exe, [switch]$Apply) {
                 $handoff = $true
                 $result.Text += '  Continue in NVCleanstall. Review reboot options before installing.'
             } elseif ($result.Newer) { $result.Text += '  Run upnv' }
-            return $result
+            break
         }
-        throw 'Timed out reading the NVCleanstall driver recommendation'
+        if (!$result) { throw 'Timed out after 50 seconds reading the NVCleanstall driver recommendation.' }
+    } catch {
+        $failure = $_.Exception.Message
+        throw
     } finally {
-        if (!$handoff -and !$process.HasExited) {
-            $pattern = $null
-            if ($window -and $window.TryGetCurrentPattern([Windows.Automation.WindowPattern]::Pattern,[ref]$pattern)) {
-                $pattern.Close()
-            } else {
-                [void]$process.CloseMainWindow()
-            }
-            if (!$process.WaitForExit(5000)) { throw 'Close NVCleanstall manually to resume Windows driver updates' }
-        }
-        $process.Dispose()
+        try {
+            if (!$handoff) { Close-NVCleanstall $process $window $failure }
+        } finally { $process.Dispose() }
     }
+    return $result
 }
 
 try {
