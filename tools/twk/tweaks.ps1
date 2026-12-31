@@ -43,20 +43,20 @@ function Get-TwkTweaks
         }
         [pscustomobject]@{
             Id='OpenCodeMenu'; Name="Add 'Open with Opencode' to Folder Context Menu"; CanReset=$true
-            Preview=@('Replace OpenCode shortcuts on folders and folder backgrounds. Open in Windows Terminal.')
+            Preview=@('Open the selected or current folder in OpenCode through Windows Terminal.')
             ResetPreview=@('Remove OpenCode shortcuts from folders and folder backgrounds.')
             Apply={ Set-OpenCodeMenu }; Reset={ Set-OpenCodeMenu -Reset }
         }
         [pscustomobject]@{
             Id='OwnershipMenu'; Name="Add 'Take Ownership' to Context Menu"; CanReset=$true
-            Preview=@('Add Take Ownership to file, folder and drive menus. Replace existing ownership and runas entries.', 'Permissions change only when you use the shortcut.')
-            ResetPreview=@('Remove Take Ownership and related runas entries. File permissions stay unchanged.')
+            Preview=@('Add Take Ownership to file, folder and drive menus.', 'Permissions change only when you use the shortcut.')
+            ResetPreview=@('Remove Take Ownership from file, folder and drive menus. File permissions stay unchanged.')
             Apply={ Set-TakeOwnershipMenu }; Reset={ Set-TakeOwnershipMenu -Reset }
         }
         [pscustomobject]@{
             Id='FirewallMenu'; Name="Add 'Windows Firewall' to Context Menu"; CanReset=$true
-            Preview=@('Add Allow, Block and Remove firewall commands to the .exe menu.', 'Replace older twk and Winhance firewall menus.')
-            ResetPreview=@('Remove twk and Winhance firewall menus. Existing firewall rules stay in place.')
+            Preview=@('Add Allow, Block and Remove firewall commands to the .exe menu.')
+            ResetPreview=@('Remove the Windows Firewall submenu from .exe files. Existing firewall rules stay in place.')
             Apply={ Set-FirewallMenu }; Reset={ Set-FirewallMenu -Reset }
         }
         [pscustomobject]@{

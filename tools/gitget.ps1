@@ -107,8 +107,7 @@ $AppDir         = Join-Path $env:LOCALAPPDATA "windows-config-files\gitget"
 $ConfFilePath   = Join-Path $AppDir "config.json"
 $DownloadsDir   = Join-Path $AppDir "downloads"
 $AppsDir        = Join-Path $AppDir "apps"
-# One shared bin dir all portable/archive programs live in. It is registered on
-# the user PATH once (in front), so installs/updates/removals never rewrite it.
+# Shared PATH directory for standalone executables and command shortcuts.
 $SharedBinDir   = Join-Path $AppDir "bin"
 $CacheDir        = Join-Path $AppDir "cache"
 $CacheTtlMinutes = if ($env:GITGET_CACHE_TTL_MINUTES) { [int]$env:GITGET_CACHE_TTL_MINUTES } else { 10 }
@@ -190,12 +189,6 @@ function _TestIsAnyPayloadAsset($AssetName) {
     return $false
 }
 
-function _GetInstallType($App) {
-    # Entries without install_type predate portable support - they install.
-    if ($App -and $App.PSObject.Properties['install_type'] -and $App.install_type) { return $App.install_type }
-    return 'installer'
-}
-
 function _NormalizeAlias($Raw) {
     # Returns the alias without a trailing .exe, $null for none, or throws when
     # it cannot be a file name in the bin dir.
@@ -238,15 +231,23 @@ function _ResolveProxy {
 # Config handling
 # --------------------------------------------------------------------------
 
+function _ReadConfig([string]$Path) {
+    $config = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if ($config.apps -isnot [pscustomobject]) { throw "Invalid GitGet apps list in $Path" }
+    foreach ($entry in $config.apps.PSObject.Properties) {
+        $app = $entry.Value
+        # Numeric tags have an empty string for the release family.
+        if ($app.install_type -notin 'installer','portable','archive' -or
+            $app.tag_family -isnot [string] -or $app.pattern_explicit -isnot [bool]) {
+            throw "Invalid GitGet tracking data for '$($entry.Name)' in $Path"
+        }
+    }
+    return $config
+}
+
 function _GetConfig {
-    if (-not (Test-Path $ConfFilePath)) {
-        return [PSCustomObject]@{ apps = [PSCustomObject]@{} }
-    }
-    $raw = Get-Content $ConfFilePath -Raw | ConvertFrom-Json
-    if (-not $raw.apps) {
-        $raw | Add-Member -NotePropertyName apps -NotePropertyValue ([PSCustomObject]@{}) -Force
-    }
-    return $raw
+    if (Test-Path -LiteralPath $ConfFilePath) { return _ReadConfig $ConfFilePath }
+    return [PSCustomObject]@{ apps = [PSCustomObject]@{} }
 }
 
 function _SaveConfig($config) {
@@ -283,13 +284,13 @@ function _Configure {
         VersionRegex='version_regex'; IncludePrerelease='include_prerelease'; CurrentVersion='current_version'
         ReleaseLimit='release_limit'; InstallType='install_type'; BinDir='bin_dir'
     }
-    $previousType = _GetInstallType $entry.Value
+    $previousType = $entry.Value.install_type
     $previousBinDir = $entry.Value.bin_dir
     $changed = $false
     if ($script:PSBoundParameters.ContainsKey('Alias')) {
         try { $newAlias = _NormalizeAlias $Alias }
         catch { Write-Host $_.Exception.Message -ForegroundColor Red; return }
-        if ($newAlias -and (_GetInstallType $entry.Value) -eq 'installer') {
+        if ($newAlias -and $previousType -eq 'installer') {
             Write-Host "-Alias only applies to portable and archive payloads." -ForegroundColor Red
             return
         }
@@ -304,7 +305,7 @@ function _Configure {
         $value = $script:PSBoundParameters[$key]
         if ($key -like '*Regex' -and $value) { $null = [regex]::new($value) }
         $entry.Value | Add-Member -NotePropertyName $settings[$key] -NotePropertyValue $value -Force
-        if ($key -eq 'Pattern') { $entry.Value | Add-Member -NotePropertyName pattern_explicit -NotePropertyValue ([bool]$value) -Force }
+        if ($key -eq 'Pattern') { $entry.Value.pattern_explicit = [bool]$value }
         $changed = $true
     }
     if ($changed -and $script:PSBoundParameters.ContainsKey('InstallType') -and $previousType -ne $entry.Value.install_type) {
@@ -427,7 +428,7 @@ function _ReadCache($Repo, $Endpoint, [switch]$AllowStale) {
     }
     catch { return $null }
     if ((-not $raw) -or (-not $raw.cached_at) -or ($raw.endpoint -ne $Endpoint)) { return $null }
-    # Older release caches discarded GitHub's asset digests.
+    # Only use caches that preserve GitHub asset digests.
     if ($raw.format -ne 2) { return $null }
     try {
         $age = [DateTimeOffset]::UtcNow - ([DateTimeOffset]$raw.cached_at).ToUniversalTime()
@@ -532,7 +533,6 @@ function _GetReleaseKey($Rel) {
 
 function _GetTrackedRelease($AppName, $App, $ProxyUrl, [switch]$Force, $Scan) {
     $limit = if ($App.release_limit) { $App.release_limit } else { 40 }
-    $type = _GetInstallType $App
     $key = "$($App.repo)|$limit"
     if ($Scan -and $Scan.Releases.ContainsKey($key)) {
         $result = $Scan.Releases[$key]
@@ -552,36 +552,11 @@ function _GetTrackedRelease($AppName, $App, $ProxyUrl, [switch]$Force, $Scan) {
     if ($App.tag_pattern) { $stable = @($stable | Where-Object { $_.tag_name -like $App.tag_pattern }) }
     if ($App.release_name_pattern) { $stable = @($stable | Where-Object { $_.name -like $App.release_name_pattern }) }
 
-    # An empty family is valid (numeric-only tags). For legacy entries without
-    # a saved family, use the old asset to identify the release line, not to
-    # select the update version: filenames commonly embed a version number.
-    $hasFamily = $null -ne $App.PSObject.Properties['tag_family'] -and $null -ne $App.tag_family
-    $family = $App.tag_family
-    if (-not $hasFamily -and -not $explicitLine) {
-        foreach ($rel in $stable) {
-            $assets = @($rel.assets)
-            $matchByName = $App.current_asset -and ($assets.name -contains $App.current_asset)
-            $matchByPattern = $App.pattern -and (@($assets | Where-Object { $_.name -like $App.pattern }).Count -gt 0)
-            if ($matchByName -or $matchByPattern) {
-                $family = _GetReleaseKey $rel
-                $hasFamily = $true
-                break
-            }
-        }
-    }
-
-    if (-not $hasFamily -and -not $explicitLine) {
-        $lines = @(_GetReleaseLines @($stable | Where-Object {
-            @($_.assets | Where-Object { _TestIsInstallableAsset $_.name $type }).Count -gt 0
-        }))
-        if ($lines.Count -gt 1) { throw "Release line is ambiguous for $AppName. Use gitget configure $AppName -TagPattern <glob>." }
-    }
-
     # Newest stable release in the tracked line that ships a payload we can
     # install. The kind of that payload is decided when the asset is picked,
     # so a release that ships another kind is still the release to track.
     foreach ($rel in $stable) {
-        if (-not $explicitLine -and $hasFamily -and (_GetReleaseKey $rel) -ne $family) { continue }
+        if (-not $explicitLine -and (_GetReleaseKey $rel) -ne $App.tag_family) { continue }
         if (@($rel.assets | Where-Object { _TestIsAnyPayloadAsset $_.name }).Count -gt 0) { return $rel }
     }
 
@@ -952,9 +927,8 @@ function _GetInstalledVersionPortable($AppName, $App) {
     # Portable payloads have no installer, no uninstall entry and usually no
     # version metadata - so the state we recorded is the primary source and
     # the program's own answer is the fallback for copies we did not install.
-    $state = $null
-    if ($App.PSObject.Properties['installed'] -and $App.installed) { $state = $App.installed }
-    $statePath = if ($state -and $state.path) { $state.path } else { $null }
+    $state = $App.installed
+    $statePath = $state.path
 
     $exePath = $statePath
     if (-not $exePath) { $exePath = _FindInstalledExe $App $AppName }
@@ -991,7 +965,7 @@ function _GetInstalledVersionPortable($AppName, $App) {
 }
 
 function _GetInstalledVersion($AppName, $App, $Scan) {
-    if ((_GetInstallType $App) -ne 'installer') { return _GetInstalledVersionPortable $AppName $App }
+    if ($App.install_type -ne 'installer') { return _GetInstalledVersionPortable $AppName $App }
     # Try progressively less-direct sources; "recorded" only trusts the config.
     $exePath = _FindInstalledExe $App $AppName
     if ($App.version_exe -and -not $exePath) { throw "Configured version executable not found: $($App.version_exe)" }
@@ -1224,34 +1198,11 @@ function _NarrowToSameFile($Candidates, $PreviousName) {
     return $Candidates
 }
 
-function _NewAssetPatternLegacy($FileName) {
-    # The pattern gitget used to derive. Kept so a pattern gitget derived can
-    # be told apart from one the user set by hand.
-    $kept = @($FileName -split '[\s-]+' | Where-Object { $_ } | Where-Object {
-        $_ -notmatch '^v?\d+$' -and $_ -notmatch '^v?\d+(\.\d+)+$' -and $_ -notmatch '\d\.\d'
-    })
-    if ($kept.Count -eq 0) { return "*" }
-    return "*" + ($kept -join "*")
-}
-
-function _IsAutoPattern($App) {
-    # True when the stored pattern was derived by gitget, not set by the user.
-    if (-not $App -or -not $App.pattern) { return $true }
-    if ($App.PSObject.Properties['pattern_explicit']) { return (-not $App.pattern_explicit) }
-    # Entry from before the flag existed: a pattern that is what gitget
-    # derived is not a hand-written one.
-    if ($App.current_asset) {
-        if ($App.pattern -eq (_NewAssetPatternLegacy $App.current_asset)) { return $true }
-        if ($App.pattern -eq (_NewAssetPattern $App.current_asset)) { return $true }
-    }
-    return $false
-}
-
 function _GetEffectivePattern($App) {
     # The pattern assets are matched with. A derived pattern is rebuilt from
     # the asset that was installed last time, so an update does not have to
     # ask again when the stored pattern no longer matches.
-    if (-not (_IsAutoPattern $App)) { return $App.pattern }
+    if ($App.pattern_explicit) { return $App.pattern }
     if ($App.current_asset) {
         $derived = _NewAssetPattern $App.current_asset
         if ($derived) { return $derived }
@@ -1436,8 +1387,7 @@ function _GetFileSha256($Path) {
 
 function _RegisterBinDir($BinDir) {
     # Put a bin dir on the user PATH, in front of the other user entries, so a
-    # stale copy further down the PATH (a leftover winget link, the legacy bin
-    # dir) must not shadow it. Idempotent: a present entry is left alone, so
+    # stale copy further down the PATH cannot shadow it. Leave existing entries so
     # installs and updates do not rewrite the PATH.
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not $userPath) { $userPath = "" }
@@ -1452,13 +1402,8 @@ function _RegisterBinDir($BinDir) {
     $env:Path = ((@($BinDir) + $keptSession) -join ';')
 }
 
-function _GetRuntimeExtensions {
-    return @('.dll', '.pfs', '.config', '.json', '.dat', '.db', '.sqlite', '.bundle', '.pak', '.lic', '.key', '.crt', '.pem', '.pfx')
-}
-
 function _GetPayloadSupportFiles($Exe) {
-    # Runtime files beside a staged program - the ones it loads from its folder.
-    $runtimeExt = _GetRuntimeExtensions
+    $runtimeExt = @('.dll', '.pfs', '.config', '.json', '.dat', '.db', '.sqlite', '.bundle', '.pak', '.lic', '.key', '.crt', '.pem', '.pfx')
     return @(Get-ChildItem -LiteralPath (Split-Path -Parent $Exe) -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in $runtimeExt -and $_.Name -notlike '*.ggold' } |
         ForEach-Object { $_.Name })
@@ -1471,50 +1416,6 @@ function _WriteShim($Exe, $BinDir) {
     $shim = Join-Path $BinDir (([System.IO.Path]::GetFileNameWithoutExtension($Exe)) + '.cmd')
     [System.IO.File]::WriteAllText($shim, "@`"$Exe`" %*`r`n")
     return $shim
-}
-
-function _PromotePayloadExe($Exe, $App) {
-    # Copy the staged program and the runtime files it loads from beside it
-    # into the shared bin dir. Documentation, licenses and shell scripts that
-    # archives often ship are left behind. A file already in bin from a different
-    # app is never silently overwritten. Returns the placed exe and the names
-    # of the support files that now belong to this app.
-    $stageDir = Split-Path -Parent $Exe
-    if ($stageDir.TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) {
-        return [PSCustomObject]@{ exe = $Exe; support = @() }
-    }
-
-    New-Item -ItemType Directory -Force -Path $SharedBinDir | Out-Null
-
-    $installed = if ($App -and $App.PSObject.Properties['installed']) { $App.installed } else { $null }
-    $owned = if ($installed -and $installed.PSObject.Properties['support_files'] -and $installed.support_files) {
-        @($installed.support_files)
-    } else { @() }
-    # Installs made before support files were tracked own everything they find;
-    # otherwise a legitimate update would be blocked by its own old files.
-    $legacy = $installed -and -not $installed.PSObject.Properties['support_files']
-
-    $runtimeExt = _GetRuntimeExtensions
-    $kept = [System.Collections.Generic.List[string]]::new()
-    $files = @(Get-ChildItem -LiteralPath $stageDir -File -ErrorAction SilentlyContinue |
-               Where-Object { $_.Extension -in $runtimeExt -and $_.Name -notlike '*.ggold' })
-    foreach ($file in $files) {
-        $dest = Join-Path $SharedBinDir $file.Name
-        if ([System.IO.File]::Exists($dest) -and -not $legacy -and $owned -notcontains $file.Name) {
-            $srcHash = _GetFileSha256 $file.FullName
-            $dstHash = _GetFileSha256 $dest
-            if ($srcHash -and $dstHash -and $srcHash -ne $dstHash) {
-                Write-Host "$($file.Name): different copy already in bin - kept existing file" -ForegroundColor Yellow
-                continue
-            }
-        }
-        [void](_ReplaceLockedCopy $file.FullName $dest)
-        $kept.Add($file.Name)
-    }
-
-    $dest = Join-Path $SharedBinDir (Split-Path -Leaf $Exe)
-    [void](_ReplaceLockedCopy $Exe $dest)
-    return [PSCustomObject]@{ exe = $dest; support = @($kept) }
 }
 
 function _TestElevated {
@@ -1830,26 +1731,22 @@ function _ApplyAlias($Exe, $Alias) {
     return $dest
 }
 
-function _SetInstallState($App, $Version, $AssetName, $ExePath, $SupportFiles = @(), $ShimPath = $null) {
-    # Record what we installed so later checks can verify it, which support
-    # files in the shared bin dir belong to it, and the command shortcut if any.
+function _SetInstallState($App, $Version, $AssetName, $ExePath, $ShimPath = $null) {
     $state = [PSCustomObject]@{
         version       = $Version
         asset         = $AssetName
         path          = $ExePath
         sha256        = _GetFileSha256 $ExePath
         at            = (Get-Date).ToUniversalTime().ToString("o")
-        support_files = @($SupportFiles)
         shim          = $ShimPath
     }
-    if ($App.PSObject.Properties['installed']) { $App.installed = $state }
-    else { $App | Add-Member -NotePropertyName installed -NotePropertyValue $state }
+    $App | Add-Member -NotePropertyName installed -NotePropertyValue $state -Force
 }
 
 function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
     # Downloads the asset and installs it the way the app's kind requires.
     # Returns $true only when the payload is in place.
-    $type = _GetInstallType $App
+    $type = $App.install_type
 
     # Drop the previous download so a rename does not leave two copies behind.
     if ($App.install_dir -and $App.current_asset -and $App.current_asset -ne $Asset.name) {
@@ -1876,8 +1773,7 @@ function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
         # (and the unpacked files) in its own dir instead.
         $override = $App.bin_dir -and $App.bin_dir.TrimEnd('\') -ine $SharedBinDir.TrimEnd('\')
         $stageDir = if ($override) { $App.bin_dir } else { Join-Path $AppsDir $AppName }
-        $oldPath = if ($App.PSObject.Properties['installed'] -and $App.installed) { $App.installed.path } else { $null }
-        $supportFiles = @()
+        $oldPath = $App.installed.path
         $exe = $null
         # A service that runs the current payload keeps its copy open; copies
         # inside the payload dirs must land while such a service stays out of
@@ -1896,20 +1792,19 @@ function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
                 if (@(_GetPayloadSupportFiles $exe).Count -gt 0) {
                     # The program needs files beside it, so it stays unpacked in
                     # its app dir and the bin dir gets a command shortcut to it.
-                    $previousSupport = if ($App.installed -and $App.installed.PSObject.Properties['support_files']) { @($App.installed.support_files) } else { @() }
-                    foreach ($name in $previousSupport) { Remove-Item -LiteralPath (Join-Path $SharedBinDir $name) -Force -ErrorAction SilentlyContinue }
                     $shim = _WriteShim $exe $SharedBinDir
                 }
                 else {
-                    $promoted = _PromotePayloadExe $exe $App
-                    $exe = $promoted.exe
-                    $supportFiles = $promoted.support
+                    $null = [IO.Directory]::CreateDirectory($SharedBinDir)
+                    $dest = Join-Path $SharedBinDir (Split-Path -Leaf $exe)
+                    _ReplaceLockedCopy $exe $dest
+                    $exe = $dest
                 }
             }
             if ($oldPath -and $oldPath -ne $exe -and [System.IO.File]::Exists($oldPath)) {
                 Remove-Item -LiteralPath $oldPath -Force -ErrorAction SilentlyContinue
             }
-            $oldShim = if ($App.PSObject.Properties['installed'] -and $App.installed -and $App.installed.PSObject.Properties['shim']) { $App.installed.shim } else { $null }
+            $oldShim = $App.installed.shim
             if ($oldShim -and $oldShim -ne $shim -and [System.IO.File]::Exists($oldShim)) {
                 Remove-Item -LiteralPath $oldShim -Force -ErrorAction SilentlyContinue
             }
@@ -1917,19 +1812,16 @@ function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
                 Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
             }
             _RegisterBinDir (Split-Path -Parent $(if ($shim) { $shim } else { $exe }))
-            _SetInstallState $App $LatestVersion $Asset.name $exe $supportFiles $shim
+            _SetInstallState $App $LatestVersion $Asset.name $exe $shim
             Write-Host "Installed $AppName to $exe" -ForegroundColor Green
         }
         finally { _ResumePausedPayload $paused }
     }
 
-    $autoPattern = _IsAutoPattern $App
     $App.current_version = $LatestVersion
     $App.current_asset = $Asset.name
-    if ($autoPattern) {
+    if (!$App.pattern_explicit) {
         $App.pattern = _NewAssetPattern $Asset.name
-        # Record that the pattern is derived, so it keeps being rebuilt.
-        $App | Add-Member -NotePropertyName pattern_explicit -NotePropertyValue $false -Force
     }
     $App.last_checked = (Get-Date).ToUniversalTime().ToString("o")
     return $true
@@ -1977,10 +1869,11 @@ function _Restore {
         Write-Host "Provide a config file path." -ForegroundColor Red
         return
     }
-    if (-not (Test-Path $path)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         Write-Host "File not found: $path" -ForegroundColor Red
         return
     }
+    $null = _ReadConfig $path
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
     Copy-Item -LiteralPath $path -Destination $ConfFilePath -Force
     Write-Host "Restored config from: $path" -ForegroundColor Green
@@ -2059,17 +1952,12 @@ function _ResolveInstallType($AppName, $App, $Release, $CurrentType, $Config) {
     if ($candidates.Count -eq 0) { return $null }
     $kind = if ($candidates.Count -eq 1) { $candidates[0].kind } else { _SelectInstallKind $candidates }
     if (-not $kind) { return $null }
-    $autoPattern = _IsAutoPattern $App
-    $App | Add-Member -NotePropertyName install_type -NotePropertyValue $kind -Force
+    $App.install_type = $kind
     if ($App.PSObject.Properties['installed']) { $App.installed = $null }
     # The old file name means nothing for the new kind - let the picker show
     # what the release ships.
     $App | Add-Member -NotePropertyName current_asset -NotePropertyValue $null -Force
-    if ($autoPattern) { $App.pattern = '*' }
-    # Record the release line, so it does not have to be guessed again.
-    if (-not ($App.PSObject.Properties['tag_family'] -and $App.tag_family)) {
-        $App | Add-Member -NotePropertyName tag_family -NotePropertyValue (_GetReleaseKey $Release) -Force
-    }
+    if (!$App.pattern_explicit) { $App.pattern = '*' }
     if ($Config) { _SaveConfig $Config }
     Write-Host "$($AppName): switched to $kind" -ForegroundColor Yellow
     return $kind
@@ -2081,7 +1969,7 @@ function _InstallTrackedApp($AppName, $App, $ProxyUrl, $Config) {
     try {
         $release = _GetTrackedRelease $AppName $App $ProxyUrl -Force:$Force
         $latestVersion = _ExtractConfiguredVersion $release.tag_name $App.release_version_regex
-        $type = _GetInstallType $App
+        $type = $App.install_type
         if (@($release.assets | Where-Object { _TestIsInstallableAsset $_.name $type }).Count -eq 0) {
             $newType = _ResolveInstallType $AppName $App $release $type $Config
             if (-not $newType) {
@@ -2373,10 +2261,10 @@ function _Remove {
             # their files - removing the app removes them. An installer payload
             # belongs to the program's own uninstaller and is left alone unless
             # -Purge asks for its leftovers to go too.
-            $managed = (_GetInstallType $prop.Value) -ne 'installer'
+            $managed = $prop.Value.install_type -ne 'installer'
             if ($managed -or $Purge) {
                 try {
-                    _PurgeAppFiles $name $prop.Value $config
+                    _PurgeAppFiles $name $prop.Value
                     $purged = $true
                 } catch {
                     Write-Warning "Keeping '$name' tracked: $($_.Exception.Message)"
@@ -2394,23 +2282,21 @@ function _Remove {
     }
     # The shared bin dir goes off the PATH when no tracked install lives there.
     $stillUsing = @($config.apps.PSObject.Properties | Where-Object {
-        (_GetInstallType $_.Value) -ne 'installer'
+        $_.Value.install_type -ne 'installer'
     } | Where-Object {
         $b = $_.Value
         ($b.bin_dir -and $b.bin_dir.TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) -or
-        ($b.PSObject.Properties['installed'] -and $b.installed -and $b.installed.path -and
+        ($b.installed.path -and
          (Split-Path -Parent $b.installed.path).TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) -or
-        ($b.PSObject.Properties['installed'] -and $b.installed -and $b.installed.PSObject.Properties['shim'] -and $b.installed.shim)
+        $b.installed.shim
     })
     if ($stillUsing.Count -eq 0) { _UnregisterBinDir $SharedBinDir }
     _SaveConfig $config
     if ($failed) { throw "Removal incomplete. Retry: $($failed -join ', ')" }
 }
 
-function _PurgeAppFiles($AppName, $App, $Config) {
-    # Delete the program of a portable/archive app and, for a per-app payload
-    # dir, the whole dir. The shared bin dir holds every program's exe, so only
-    # this app's exe and support files go; the dir itself stays for the rest.
+function _PurgeAppFiles($AppName, $App) {
+    # Only remove this app's executable or command shortcut from the shared bin.
     $binDir = $App.bin_dir
     if ($binDir -and $binDir.TrimEnd('\') -ieq $SharedBinDir.TrimEnd('\')) {
         $exePath = $App.installed.path
@@ -2419,16 +2305,6 @@ function _PurgeAppFiles($AppName, $App, $Config) {
             Remove-Item -LiteralPath $exePath -Force -ErrorAction Stop
         }
 
-        foreach ($name in $App.installed.support_files) {
-            $usedElsewhere = $Config.apps.PSObject.Properties | Where-Object {
-                $_.Name -ne $AppName -and $_.Value.installed.support_files -contains $name
-            }
-            if ($usedElsewhere) { continue }
-            $file = Join-Path $SharedBinDir $name
-            if (Test-Path -LiteralPath $file -ErrorAction Stop) {
-                Remove-Item -LiteralPath $file -Force -ErrorAction Stop
-            }
-        }
         $shimPath = $App.installed.shim
         if ($shimPath -and (Test-Path -LiteralPath $shimPath -ErrorAction Stop)) {
             Remove-Item -LiteralPath $shimPath -Force -ErrorAction Stop
@@ -2467,7 +2343,7 @@ function _List {
     $scan = @{}
     $maxLen = ($entries | ForEach-Object { $_.Name.Length } | Measure-Object -Maximum).Maximum
     foreach ($prop in $entries) {
-        $kind = _GetInstallType $prop.Value
+        $kind = $prop.Value.install_type
         $ver = $null
         try {
             $detected = _GetInstalledVersion $prop.Name $prop.Value $scan
@@ -2526,7 +2402,7 @@ function _CheckOne($appName, $app, $ProxyUrl, [switch]$Force, [switch]$Quiet, $S
         $configChanged = $verified -and $current -and -not (_TestSameVersion $current $app.current_version)
         if ($configChanged) { $app.current_version = $current }
         if (-not $modified -and $detected.source -in @('version command', 'file metadata') -and
-            $app.PSObject.Properties['installed'] -and $app.installed -and $app.installed.path) {
+            $app.installed.path) {
             # The payload was replaced outside gitget (self-update) - record
             # what is on disk now so the next check can verify it again.
             $newHash = _GetFileSha256 $app.installed.path
@@ -2537,7 +2413,7 @@ function _CheckOne($appName, $app, $ProxyUrl, [switch]$Force, [switch]$Quiet, $S
                 $configChanged = $true
             }
         }
-        $asset = _SelectAsset $release.assets (_GetEffectivePattern $app) -InstallType (_GetInstallType $app) -PreviousName $app.current_asset
+        $asset = _SelectAsset $release.assets (_GetEffectivePattern $app) -InstallType $app.install_type -PreviousName $app.current_asset
         # The update flow prints its own full summary after the scan - the
         # inline discovery lines would only repeat it.
         if ($hasUpdate -and -not $Quiet) {
@@ -2774,7 +2650,7 @@ function _Update {
         $app = $item.app
         $release = $item.release
         $latestVersion = $item.latest
-        $type = _GetInstallType $app
+        $type = $app.install_type
 
         # The release can ship another kind of payload than the one that was
         # installed last time. Switch to what it ships and remember it.

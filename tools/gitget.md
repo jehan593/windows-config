@@ -1,10 +1,9 @@
 # GitGet
 
-Run `gitget add owner/repo`, `gitget check`, or `gitget update` as before.
+Run `gitget add owner/repo`, `gitget check`, or `gitget update`.
 GitGet tracks GitHub release lines and installs their Windows payloads.
-Existing JSON config entries remain supported. The script also runs directly
-with PowerShell 7; `fzf` is required for installer and app pickers, but not for
-checks or config. Naming an app - `gitget update <name>`, `gitget install <name>`
+The script also runs directly with PowerShell 7. The installer and app pickers
+require `fzf`. Checks and configuration work without it. Naming an app - `gitget update <name>`, `gitget install <name>`
 or `gitget rm <name>` - targets only that app and skips the picker; `-All` does
 the same for every app.
 
@@ -50,14 +49,15 @@ installation makes `gitget update` return a nonzero exit code.
 
 ## Payload kinds
 
-Every tracked app has a kind, stored as `install_type` in the config. Entries
-without one keep the old installer behaviour.
+GitGet records the payload kind (`install_type`), release family (`tag_family`),
+and whether you supplied the pattern (`pattern_explicit`) for each app.
+GitGet checks these fields before loading a config or restoring a backup.
 
 | Kind | Payload | What gitget does |
 | --- | --- | --- |
-| `installer` | `.exe`, `.msi`, `.msix`, `.msixbundle` | Runs the installer and waits for it. The default. |
+| `installer` | `.exe`, `.msi`, `.msix`, `.msixbundle` | Runs the installer and waits for it. |
 | `portable` | A bare `.exe` | Copies the program into the shared bin directory. |
-| `archive` | `.zip`, `.tar.gz`, `.tgz`, `.tar`, `.7z` | Unpacks the archive into a staging dir and copies the program into the shared bin directory. |
+| `archive` | `.zip`, `.tar.gz`, `.tgz`, `.tar`, `.7z` | Unpacks the archive and places the program or its command shortcut in the shared bin directory. |
 
 `gitget add` offers the kinds the release actually ships and remembers the
 choice. A plain `.exe` is ambiguous - it can be a portable program
@@ -71,19 +71,14 @@ When a release stops shipping the tracked kind, gitget switches to the kind it
 ships now and stores it, so the question is asked at most once. The file name
 of the old kind is dropped with it, because it means nothing for the new one.
 
-Portable and archive programs land in the shared bin dir
-`%LOCALAPPDATA%\windows-config-files\gitget\bin` (`-BinDir` picks a private
-directory for one app instead) and that shared dir sits once near the front of
-the user `PATH` - installs, updates and removals never rewrite it, so the PATH
-cannot drift. Archives are unpacked into a per-app staging dir
-(`...gitget\apps\<app name>`), a single top-level folder is lifted, and the
-program placed into the shared bin dir is the one matching the app name, the
-only program in the archive, or the largest program in it. Only runtime files
-beside it go along - DLLs and data files such as ViVe's `FeatureDictionary.pfs`. When the program has such files beside it, the whole unpacked folder stays in `...gitget\apps\<app name>` and the shared bin dir gets a `<name>.cmd` shortcut that runs the program there, so the bin dir holds no copies of the files. A lone program is still copied into the bin dir as before.
-Documentation, licenses and shell scripts that archives often ship are left
-behind, and a runtime file already in `bin` from another app with different
-contents is kept rather than silently overwritten. Support files are recorded
-with the install and deleted with it unless another app uses the same name.
+GitGet adds `%LOCALAPPDATA%\windows-config-files\gitget\bin` to the user
+`PATH` for portable and archive apps. Use `-BinDir` for a private directory.
+GitGet selects the program matching the app name, the only program in the
+archive, or the largest program in it. A standalone executable goes in the
+shared bin directory. If the executable needs adjacent runtime files such as
+DLLs or ViVe's `FeatureDictionary.pfs`, the whole folder stays in
+`gitget\apps\<app name>` and the shared bin directory gets a `<name>.cmd`
+shortcut. GitGet leaves other files in the shared directory alone.
 Every archive, `.7z` included, is unpacked with the built-in `tar.exe`.
 
 A release that ships one build per platform (topgrade ships ten) only offers

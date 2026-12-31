@@ -28,9 +28,35 @@ function Release($tag, $asset, $prerelease = $false, $name = '') {
     [pscustomobject]@{ tag_name=$tag; name=$name; prerelease=$prerelease; assets=@([pscustomobject]@{name=$asset;size=1}) }
 }
 function App($family = '') {
-    [pscustomobject]@{ repo='example/app'; tag_family=$family; current_version='1.0'; current_asset='old.exe'; pattern='*old.exe'; install_dir='unused'; last_checked=$null }
+    [pscustomobject]@{ repo='example/app'; tag_family=$family; install_type='installer'; pattern_explicit=$false; current_version='1.0'; current_asset='old.exe'; pattern='*old.exe'; install_dir='unused'; last_checked=$null }
 }
-function _GetLatestRelease { throw 'Unexpected latest-release fallback' }
+
+# Validate both the active config and restore input before replacing any file.
+& {
+    $AppDir = [IO.Directory]::CreateTempSubdirectory('gitget-config-').FullName
+    $ConfFilePath = Join-Path $AppDir 'config.json'
+    $RestorePath = Join-Path $AppDir 'backup.json'
+    try {
+        $config = _GetConfig
+        $config.apps | Add-Member test (App)
+        _SaveConfig $config
+        $original = [IO.File]::ReadAllText($ConfFilePath)
+        Assert ((_GetConfig).apps.test.tag_family -ceq '') 'Numeric release family rejected'
+        foreach ($field in 'install_type','tag_family','pattern_explicit') {
+            $bad = $original | ConvertFrom-Json
+            $bad.apps.test.PSObject.Properties.Remove($field)
+            $bad | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $RestorePath
+            AssertThrows { _Restore } "Restore accepted missing $field"
+            Assert ([IO.File]::ReadAllText($ConfFilePath) -ceq $original) "Invalid restore replaced config for $field"
+        }
+        $config.apps.test.install_type = 'unknown'
+        _SaveConfig $config
+        AssertThrows { _GetConfig } 'Unknown install type accepted'
+        [IO.File]::WriteAllText($RestorePath, $original)
+        _Restore
+        Assert ((_GetConfig).apps.test.install_type -eq 'installer') 'Valid backup failed to restore'
+    } finally { [IO.Directory]::Delete($AppDir, $true) }
+}
 
 # Run the real parallel and serial scan paths against fake GitHub responses.
 & {
@@ -146,15 +172,9 @@ $script:releases = @((Release '26.04' '7z2604-x64.exe'), (Release '26.03' '7z260
 $app = App
 $app.current_asset = '7z2603-x64.exe'; $app.pattern = '*7z2603*x64.exe'
 Assert ((_GetTrackedRelease 'test' $app).tag_name -eq '26.04') 'Versioned filename pinned an old release'
-$app.PSObject.Properties.Remove('tag_family')
-Assert ((_GetTrackedRelease 'test' $app).tag_name -eq '26.04') 'Legacy family inference pinned an old release'
 $script:releases = @((Release 'android-v5.0' 'android.exe'), (Release 'v4.0' 'new.exe' $true), (Release 'v3.0' 'source.zip'), (Release 'v2.0' 'renamed.msi'), (Release 'v1.0' 'old.exe'))
 $app = App 'v'
 Assert ((_GetTrackedRelease 'test' $app).tag_name -eq 'v2.0') 'Platform, prerelease, or installer filtering failed'
-$app.PSObject.Properties.Remove('tag_family')
-Assert ((_GetTrackedRelease 'test' $app).tag_name -eq 'v2.0') 'Legacy inference switched platform'
-$app.current_asset = 'missing.exe'; $app.pattern = '*missing*'
-AssertThrows { _GetTrackedRelease 'test' $app } 'Ambiguous legacy release lines were silently selected'
 $app = App 'missing'
 AssertThrows { _GetTrackedRelease 'test' $app } 'Missing release family switched channel'
 $app | Add-Member tag_pattern 'v*'
@@ -175,14 +195,9 @@ $script:releases = @(
     (Release 'v1.97.56' 'BraveBrowserStandaloneSilentSetup.exe' $false 'Release v1.97.56 (Chromium 155.0.8059.40)'),
     (Release 'v1.96.61' 'BraveBrowserStandaloneSilentSetup.exe' $false 'Release v1.96.61 (Chromium 154.0.8037.98)')
 )
-$app = App
-$app.PSObject.Properties.Remove('tag_family')
-$app.current_asset = 'BraveBrowserStandaloneSilentSetup.exe'
-$app.pattern = '*BraveBrowserStandaloneSilentSetup.exe'
 Assert ((_GetReleaseKey $script:releases[0]) -eq 'v [nightly]') 'Brave nightly channel was lost'
 Assert ((_GetReleaseKey $script:releases[2]) -eq (_GetReleaseKey $script:releases[3])) 'Chromium metadata split the Brave stable line'
 Assert ((_GetReleaseLines $script:releases).Count -eq 3) 'Brave channels were grouped together'
-Assert ((_GetTrackedRelease 'brave-browser' $app).tag_name -eq 'v1.97.56') 'Legacy Brave entry switched to nightly'
 $app = App 'v [release]'
 Assert ((_GetTrackedRelease 'brave-browser' $app).tag_name -eq 'v1.97.56') 'Pinned Brave stable line switched channel'
 $app = App 'v [nightly]'
@@ -410,12 +425,7 @@ $script:exitCode = 0
 _Update
 Assert ($script:app.current_version -eq 'v2.0' -and $script:saves -eq 1) 'Successful install did not save version'
 Assert (!$script:updateFailed) 'Previous installation failure leaked into the next run'
-$script:app.current_version = '1.0'
-$script:app.pattern = '*custom*x64.exe'
-$script:app.PSObject.Properties.Remove('pattern_explicit')
-_Update
-Assert ($script:app.pattern -eq '*custom*x64.exe') 'Legacy custom installer pattern was overwritten'
-$script:app | Add-Member pattern_explicit $true
+$script:app.pattern_explicit = $true
 $script:app.pattern = '*explicit*.msi'
 $script:app.current_version = '1.0'
 _Update
@@ -508,11 +518,6 @@ Assert (_TestIsWindowsAsset 'plain-build.zip') 'A build without a platform marke
 Assert (-not (_TestIsWindowsAsset 'topgrade-v17.14.1-x86_64-apple-darwin.tar.gz')) 'A macOS build was taken for a Windows one'
 Assert (-not (_TestIsWindowsAsset 'topgrade-v17.14.1-x86_64-unknown-linux-gnu.tar.gz')) 'A Linux build was taken for a Windows one'
 Assert (-not (_TestIsWindowsAsset 'topgrade-v17.14.1-aarch64-unknown-freebsd.tar.gz')) 'A FreeBSD build was taken for a Windows one'
-Assert ((_GetInstallType (App)) -eq 'installer') 'Entries without a kind must stay installers'
-$portableApp = App
-$portableApp | Add-Member install_type 'portable'
-Assert ((_GetInstallType $portableApp) -eq 'portable') 'The install kind was lost'
-
 $kinds = @(_GetInstallKindCandidates @(ReleaseAssets 'v1.0' @('bat-v1.0-x86_64-pc-windows-msvc.zip', 'v1.0.tar.gz')) | ForEach-Object { $_.kind })
 Assert (($kinds -join ',') -eq 'archive') "Kind discovery failed: $($kinds -join ',')"
 # A plain .exe is ambiguous - both kinds are offered, the likely one first.
@@ -541,7 +546,7 @@ Assert ((& $selectAsset $release.assets '' -InstallType 'archive').name -eq 'top
 
 $script:releases = @(ReleaseAssets 'v2.0' @('bat-v2.0-x86_64-pc-windows-msvc.zip'))
 $app = App 'v'
-$app | Add-Member install_type 'archive'
+$app.install_type = 'archive'
 Assert ((_GetTrackedRelease 'bat' $app).tag_name -eq 'v2.0') 'An archive release was not tracked'
 $app = App 'v'
 # A release that ships another kind is still the release to track - the kind
@@ -601,7 +606,7 @@ Assert ($app.installed.sha256 -eq (Get-FileHash -LiteralPath $exe -Algorithm SHA
 $script:releases = @((Release 'v2.0' 'new.exe'))
 function _GetInstalledVersion { @{ version = $null; source = 'modified' } }
 $app = App 'v'
-$app | Add-Member install_type 'portable'
+$app.install_type = 'portable'
 $result = _CheckOne 'test' $app $null
 Assert ($null -ne $result) 'A changed copy produced no check result'
 Assert (-not $result.hasUpdate) 'A changed copy was reported as updatable'
@@ -609,7 +614,7 @@ Assert ($result.modified) 'A changed copy was not flagged as changed'
 
 function _GetInstalledVersion { @{ version = '1.0'; source = 'state' } }
 $app = App 'v'
-$app | Add-Member install_type 'portable'
+$app.install_type = 'portable'
 $result = _CheckOne 'test' $app $null
 Assert ($result.hasUpdate) 'A newer release was not detected for a portable app'
 
@@ -670,6 +675,36 @@ Assert ($state -and (Test-Path -LiteralPath $state.path)) 'Add did not place the
 Assert ($state -and $state.path.StartsWith($SharedBinDir)) 'The portable program was not placed in the shared bin dir'
 Assert (-not (Test-Path -LiteralPath (Join-Path $AppsDir 'testapp'))) 'Add left the staging dir behind'
 [System.IO.File]::Delete($script:fakePayload)
+
+# A multi-file app stays in its own folder, including on update and removal.
+& {
+    $root = [IO.Directory]::CreateTempSubdirectory('gitget-runtime-').FullName
+    $SharedBinDir = Join-Path $root 'bin'
+    $AppsDir = Join-Path $root 'apps'
+    function _SaveAsset { Join-Path $root 'multi.zip' }
+    function _PausePayloadForUpdate {}
+    function _UnregisterBinDir {}
+    function _ExpandPayloadArchive($Path, $Dir) {
+        Set-Content -LiteralPath "$Dir\multi.exe", "$Dir\engine.dll", "$Dir\data.pfs" -Value 'app'
+    }
+    try {
+        $null = [IO.Directory]::CreateDirectory($SharedBinDir)
+        Set-Content -LiteralPath "$SharedBinDir\engine.dll" -Value 'unrelated'
+        $app = App 'v'
+        $app.install_type = 'archive'
+        $app.install_dir = Join-Path $root 'downloads'
+        $app | Add-Member bin_dir $SharedBinDir
+        foreach ($version in 'v1','v2') {
+            Assert (_InstallAppPayload 'multi' $app ([pscustomobject]@{name='multi.zip'}) $version) 'Multi-file install failed'
+            Assert ($app.installed.path -eq "$AppsDir\multi\multi.exe" -and (Test-Path "$AppsDir\multi\engine.dll")) 'Lost app files'
+            Assert ($app.installed.shim -eq "$SharedBinDir\multi.cmd" -and (Test-Path $app.installed.shim)) 'Missing command shortcut'
+            Assert (!(Test-Path "$SharedBinDir\data.pfs") -and (Get-Content "$SharedBinDir\engine.dll") -eq 'unrelated') 'Shared files changed'
+        }
+        _PurgeAppFiles 'multi' $app
+        Assert (!(Test-Path "$AppsDir\multi") -and !(Test-Path "$SharedBinDir\multi.cmd")) 'App or shortcut survived removal'
+        Assert ((Get-Content "$SharedBinDir\engine.dll") -eq 'unrelated') 'Removed an unrelated runtime file'
+    } finally { [IO.Directory]::Delete($root, $true) }
+}
 function Remove-Item { }
 
 # Adding an app that is already tracked installs it when it is missing.
@@ -679,6 +714,7 @@ $script:tracked = [pscustomobject]@{
     current_version = $null
     current_asset   = 'app-x64.exe'
     pattern         = '*app*x64.exe'
+    pattern_explicit = $false
     install_dir     = (Join-Path $DownloadsDir 'testapp')
     bin_dir         = $null
     install_type    = 'installer'
@@ -833,9 +869,9 @@ Assert ($script:unregistered -contains (Join-Path $purgeBin 'bin')) 'rm -All did
     Set-Content -LiteralPath $exe, $other, $support -Value 'payload'
     $script:config = [pscustomobject]@{ apps = [pscustomobject]@{
         locked = [pscustomobject]@{ install_type='portable'; bin_dir=$SharedBinDir
-            installed = [pscustomobject]@{ path=$exe; support_files=@('common.dll') } }
+            installed = [pscustomobject]@{ path=$exe } }
         other = [pscustomobject]@{ install_type='portable'; bin_dir=$SharedBinDir
-            installed = [pscustomobject]@{ path=$other; support_files=@('common.dll') } }
+            installed = [pscustomobject]@{ path=$other } }
     } }
     $script:saves = 0
     $script:unregistered = @()
@@ -845,11 +881,11 @@ Assert ($script:unregistered -contains (Join-Path $purgeBin 'bin')) 'rm -All did
         Assert ($script:config.apps.locked -and !$script:config.apps.other) 'rm lost or retained the wrong entries'
         Assert ($script:saves -eq 1 -and !(Test-Path -LiteralPath $other)) 'Successful removal was not saved'
         Assert ($script:unregistered -notcontains $SharedBinDir) 'Shared PATH entry lost on failure'
-        Assert (Test-Path -LiteralPath $support) 'Failed app lost shared support files'
+        Assert (Test-Path -LiteralPath $support) 'Failed removal deleted an unrelated DLL'
     } finally { $lock.Dispose() }
     _Remove
     Assert (!$script:config.apps.locked -and !(Test-Path -LiteralPath $exe)) 'Retry did not remove the unlocked app'
-    Assert (!(Test-Path -LiteralPath $support)) 'Retry left unused support files'
+    Assert (Test-Path -LiteralPath $support) 'Retry deleted an unrelated DLL'
     Assert ($script:unregistered -contains $SharedBinDir) 'Retry left the unused shared PATH entry'
 }
 $All = $false
@@ -898,22 +934,12 @@ Assert ('Bitwarden-Installer-2026.11.0.exe' -like (_NewAssetPattern 'Bitwarden-I
 Assert ('7z2606-x64.exe' -like (_NewAssetPattern '7z2605-x64.exe')) 'Derived pattern does not match the next version'
 
 # A pattern gitget derived is replaced; one the user set is kept.
-$autoApp = [pscustomobject]@{ current_asset = 'gh_2.103.0_windows_amd64.msi'; pattern = '*' }
-Assert (_IsAutoPattern $autoApp) 'A derived pattern was not recognized'
+$autoApp = [pscustomobject]@{ current_asset = 'gh_2.103.0_windows_amd64.msi'; pattern = '*'; pattern_explicit = $false }
 Assert ((_GetEffectivePattern $autoApp) -eq '*gh*windows*amd64.msi*') 'A stale derived pattern was not rebuilt'
 $flaggedApp = [pscustomobject]@{ current_asset = 'gh_2.103.0_windows_amd64.msi'; pattern = '*gh*windows*amd64.msi*'; pattern_explicit = $false }
-Assert (_IsAutoPattern $flaggedApp) 'A pattern marked as derived was not recognized'
 Assert ((_GetEffectivePattern $flaggedApp) -eq '*gh*windows*amd64.msi*') 'A derived pattern was not reused'
 $explicitApp = [pscustomobject]@{ current_asset = 'gh_2.103.0_windows_amd64.msi'; pattern = '*gh*amd64*'; pattern_explicit = $true }
-Assert (-not (_IsAutoPattern $explicitApp)) 'A pattern set by the user was treated as derived'
 Assert ((_GetEffectivePattern $explicitApp) -eq '*gh*amd64*') 'A pattern set by the user was overwritten'
-$legacyApp = [pscustomobject]@{ current_asset = 'Bitwarden-Installer-2026.10.0.exe'; pattern = '*Bitwarden*Installer' }
-Assert (_IsAutoPattern $legacyApp) 'An old derived pattern was not recognized'
-Assert ((_GetEffectivePattern $legacyApp) -eq '*Bitwarden*Installer*.exe*') 'An old derived pattern was not rebuilt'
-$handApp = [pscustomobject]@{ current_asset = 'Bitwarden-Installer-2026.10.0.exe'; pattern = '*Bitwarden*' }
-Assert (-not (_IsAutoPattern $handApp)) 'A hand-written pattern was treated as derived'
-Assert ((_GetEffectivePattern $handApp) -eq '*Bitwarden*') 'A hand-written pattern was overwritten'
-
 # A release can ship several files that match the pattern - the one that is
 # the previous file with a new version is the one that is wanted, and it is
 # picked without asking.
@@ -939,7 +965,7 @@ Assert ($null -eq $otherPicked) 'Ambiguous files were silently chosen without th
 
 # A release that drops the tracked kind switches to the kind it ships and
 # remembers it, so the question is not asked again.
-$switchApp = [pscustomobject]@{ current_asset = 'app.zip'; pattern = '*app*zip*'; install_type = 'archive' }
+$switchApp = [pscustomobject]@{ tag_family = 'v'; pattern_explicit = $false; current_asset = 'app.zip'; pattern = '*app*zip*'; install_type = 'archive' }
 $archiveRelease = [pscustomobject]@{ tag_name = 'v2.0'; assets = @(
     [pscustomobject]@{ name = 'app-setup.exe'; size = 1 }
 ) }
@@ -953,7 +979,7 @@ Assert (-not $switchApp.PSObject.Properties['installed']) 'The install state of 
 $script:selectedPattern = $null
 function _SelectAsset { $script:selectedPattern = $args[1]; [pscustomobject]@{ name = 'gh_2.104.0_windows_amd64.msi' } }
 function _InstallAppPayload { $true }
-$updateApp = [pscustomobject]@{ repo='example/app'; tag_family='v'; current_version='1.0'
+$updateApp = [pscustomobject]@{ repo='example/app'; tag_family='v'; pattern_explicit=$false; current_version='1.0'
     current_asset='gh_2.103.0_windows_amd64.msi'; pattern='*'; install_dir='unused'; last_checked=$null; install_type='installer' }
 $script:config = [pscustomobject]@{apps=[pscustomobject]@{testapp=$updateApp}}
 $script:saves = 0
@@ -964,7 +990,7 @@ Assert ($script:selectedPattern -eq '*gh*windows*amd64.msi*') 'The update did no
 
 # A release that ships another kind switches to it and stores the choice.
 $script:selectedPattern = $null
-$switchUpdate = [pscustomobject]@{ repo='example/app'; tag_family='v'; current_version='1.0'
+$switchUpdate = [pscustomobject]@{ repo='example/app'; tag_family='v'; pattern_explicit=$false; current_version='1.0'
     current_asset='app-setup.exe'; pattern='*app*setup.exe*'; install_dir='unused'; last_checked=$null; install_type='installer' }
 $script:config = [pscustomobject]@{apps=[pscustomobject]@{testapp=$switchUpdate}}
 $script:saves = 0
@@ -972,31 +998,6 @@ $script:releases = @((Release 'v2.0' 'app-v2.0.zip'))
 _Update
 Assert ($switchUpdate.install_type -eq 'archive') 'The update did not switch to the kind the release ships'
 Assert ($script:selectedPattern -eq '*') 'The update kept the file name of the old kind'
-
-# --- promotion: runtime files only, collisions never silently overwrite -----
-$stage = Join-Path $env:TEMP ("gitget-promote-" + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Force -Path (Join-Path $stage 'pkg') | Out-Null
-foreach ($n in 'prog.exe', 'prog.dll', 'data.pfs', 'README.md', 'LICENSE') {
-    Set-Content -LiteralPath (Join-Path $stage "pkg\$n") -Value $n
-}
-$bin = Join-Path $stage 'bin'
-$SharedBinDir = $bin
-$promoted = _PromotePayloadExe (Join-Path $stage 'pkg\prog.exe') ([pscustomobject]@{})
-Assert ((Split-Path -Leaf $promoted.exe) -eq 'prog.exe') 'Promotion did not place the program'
-Assert (@($promoted.support) -contains 'prog.dll') 'A DLL was not promoted'
-Assert (@($promoted.support) -contains 'data.pfs') 'A runtime data file was not promoted'
-Assert (-not (Test-Path -LiteralPath (Join-Path $bin 'README.md'))) 'A README was copied into bin'
-Assert (-not (Test-Path -LiteralPath (Join-Path $bin 'LICENSE'))) 'A LICENSE was copied into bin'
-
-Set-Content -LiteralPath (Join-Path $bin 'prog.dll') -Value 'other app'
-$promoted = _PromotePayloadExe (Join-Path $stage 'pkg\prog.exe') ([pscustomobject]@{})
-Assert ((Get-Content -LiteralPath (Join-Path $bin 'prog.dll') -Raw).Trim() -eq 'other app') 'A collision silently overwrote another app''s file'
-Assert (@($promoted.support) -notcontains 'prog.dll') 'A kept colliding file was claimed as owned'
-
-$ownedApp = [pscustomobject]@{ installed = [pscustomobject]@{ support_files = @('prog.dll') } }
-$promoted = _PromotePayloadExe (Join-Path $stage 'pkg\prog.exe') $ownedApp
-Assert (@($promoted.support) -contains 'prog.dll') 'An owned support file was not updated'
-[System.IO.Directory]::Delete($stage, $true)
 
 Assert ((_NormalizeAlias 'rg.EXE') -eq 'rg') 'An alias with .exe was not normalized'
 Assert ((_NormalizeAlias ' my-tool_2 ') -eq 'my-tool_2') 'A valid alias was changed'
@@ -1034,7 +1035,7 @@ function _GetInstalledVersion { @{ version = $null; source = 'modified' } }
 function _SelectAsset { [pscustomobject]@{ name = 'app-v2.0.zip' } }
 function _InstallAppPayload { $script:modInstalled = $true; $true }
 function fzf { throw 'fzf must not run when only modified copies exist' }
-$modApp = [pscustomobject]@{ repo='example/app'; tag_family='v'; current_version='v1.0'
+$modApp = [pscustomobject]@{ repo='example/app'; tag_family='v'; pattern_explicit=$false; current_version='v1.0'
     current_asset='app-v1.0.zip'; pattern='*app*.zip'; install_dir='unused'; last_checked=$null; install_type='archive' }
 $script:config = [pscustomobject]@{ apps = [pscustomobject]@{ modapp = $modApp } }
 $script:releases = @((Release 'v2.0' 'app-v2.0.zip'))

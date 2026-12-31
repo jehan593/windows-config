@@ -50,7 +50,7 @@ To turn off [Antigravity CLI telemetry](https://antigravity.google/docs/settings
 
 Zed installs the Nord extension on launch for the **Nord Dark** theme. Setup respects an explicit `"nord": false` under `auto_install_extensions`.
 
-Setup preserves unrelated Windows Terminal defaults and keeps the first `settings.json.bak` when changing existing settings. Files with comments that require a Terminal edit are left for manual editing. Setup saves separate `.windows-config.restore` files beside Terminal settings and the Nord fragment. Reset restores unchanged files exactly and merges managed settings around later edits. Older `.bak` files are left alone.
+Setup preserves unrelated Windows Terminal defaults. Files with comments that require a Terminal edit are left for manual editing. Setup saves separate `.windows-config.restore` files beside Terminal settings and the Nord fragment. Reset restores unchanged files exactly and merges managed settings around later edits. Existing `.bak` files are left alone.
 
 Run `reset.bat` to undo tracked setup changes. Setup and `twk` keep separate registry records under `SOFTWARE\windows-config\Restore` in HKCU and HKLM. Existing installs cannot recover preferences changed before recording began. Reset does not reinstall removed Windows capabilities or restore wallpaper, account pictures or taskbar pins. Reset only unlinks dotfiles that point to their expected files in this checkout. Setup skips conflicting links and existing `.bak` files.
 

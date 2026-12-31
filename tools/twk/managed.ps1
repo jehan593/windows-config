@@ -13,29 +13,6 @@ function Test-TwkValue($Key, $Entry) {
     return ($Key.GetValueKind($name) -eq $type -and $current -ceq $value)
 }
 
-# The suggestion preferences have unique DWORD names across their keys.
-# Keep the first value across reapplications, including an explicit absence.
-function Set-TwkPreference($Key, $Entry, $Backup, [switch]$Reset) {
-    $name = $Entry.name
-    $saved = $Backup.GetValue($name)
-    if ($Reset) {
-        if ($null -eq $saved) { return }
-        if (Test-TwkValue $Key $Entry) {
-            if ($saved -is [int]) { $Key.SetValue($name, $saved, 'DWord') }
-            elseif ($saved -eq 'absent') { $Key.DeleteValue($name, $false) }
-            else { throw "Invalid saved value for $name" }
-        }
-        $Backup.DeleteValue($name, $false)
-        return
-    }
-    $current = $Key.GetValue($name)
-    if ($null -ne $current -and $Key.GetValueKind($name) -ne 'DWord') {
-        throw "Expected a DWORD for $name"
-    }
-    if ($null -eq $saved) { $Backup.SetValue($name, ($current ?? 'absent')) }
-    $Key.SetValue($name, [int]$Entry.value, 'DWord')
-}
-
 function Set-SessionNumLock($Indicators) {
     # Windows writes the live keyboard state back to HKCU at sign-out.
     if ($null -eq $Indicators -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { return }
@@ -58,26 +35,8 @@ function Set-SessionNumLock($Indicators) {
     throw 'Windows did not confirm the Num Lock change.'
 }
 
-function Set-TwkRegistry($Keys, [switch]$Reset, [string]$BackupKey) {
+function Set-TwkRegistry($Keys, [switch]$Reset) {
     foreach ($group in $Keys) {
-        # Keep reading the original ConsumerFeatures backup format.
-        if ($BackupKey) {
-            $hive = [Microsoft.Win32.Registry]::CurrentUser
-            $path = $group.path -replace '^HKCU:\\',''
-            $key = if ($Reset) { $hive.OpenSubKey($path, $true) } else { $hive.CreateSubKey($path) }
-            $backup = $null
-            try {
-                $backup = if ($Reset) { $hive.OpenSubKey($BackupKey, $true) } else { $hive.CreateSubKey($BackupKey) }
-                if (!$backup) { continue }
-                foreach ($entry in $group.values) { Set-TwkPreference $key $entry $backup -Reset:$Reset }
-                $removeBackup = $Reset -and !$backup.ValueCount -and !$backup.SubKeyCount
-            } finally {
-                if ($key) { $key.Dispose() }
-                if ($backup) { $backup.Dispose() }
-            }
-            if ($removeBackup) { $hive.DeleteSubKey($BackupKey, $false) }
-            continue
-        }
         foreach ($entry in $group.values) {
             $type, $value = ConvertTo-RegistryTypedValue $entry.type $entry.value $entry.name
             $before = $null
@@ -149,12 +108,8 @@ function Invoke-ManagedTweak($Item, [switch]$Reset) {
     switch ($Item.Id) {
         'SettingsHome' { Set-SettingsHomeVisibility -Reset:$Reset }
         default {
-            if ($Reset -and $Item.Id -eq 'Hibernation') {
-                # Older versions recorded a different value, unrelated to powercfg's actual state.
-                $null = Set-TrackedRegistryValue 'HKLM:\System\CurrentControlSet\Control\Session Manager\Power' HibernateEnabled -Area Twk -Reset
-            }
             foreach ($service in $Item.Services) { Set-TwkService $service -Reset:$Reset }
-            Set-TwkRegistry $Item.Keys -Reset:$Reset -BackupKey $Item.backupKey
+            Set-TwkRegistry $Item.Keys -Reset:$Reset
             if ($Item.Id -eq 'Telemetry') { Invoke-TwkScheduledTasks -Reset:$Reset }
         }
     }

@@ -9,8 +9,8 @@
     ],
     "resetPreview": "Restore saved diagnostic preferences and service settings. Re-enable only tasks disabled by windows-config.",
     "services": [
-      { "name": "DiagTrack", "start": "Disabled", "default": "Automatic" },
-      { "name": "WerSvc", "start": "Disabled", "default": "Manual" }
+      { "name": "DiagTrack", "start": "Disabled" },
+      { "name": "WerSvc", "start": "Disabled" }
     ],
     "keys": [
       {
@@ -72,7 +72,7 @@
     ],
     "resetPreview": "Restore saved AI policies and service startup. Deleted snapshots cannot be recovered.",
     "services": [
-      { "name": "WSAIFabricSvc", "start": "Disabled", "default": "Manual" }
+      { "name": "WSAIFabricSvc", "start": "Disabled" }
     ],
     "keys": [
       {
@@ -209,13 +209,13 @@
       {
         "path": "Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\Keyboard",
         "values": [
-          { "name": "InitialKeyboardIndicators", "type": "String", "value": "2", "default": "0" }
+          { "name": "InitialKeyboardIndicators", "type": "String", "value": "2" }
         ]
       },
       {
         "path": "HKCU:\\Control Panel\\Keyboard",
         "values": [
-          { "name": "InitialKeyboardIndicators", "type": "String", "value": "2", "default": "0" }
+          { "name": "InitialKeyboardIndicators", "type": "String", "value": "2" }
         ]
       }
     ]
@@ -496,13 +496,13 @@
       {
         "path": "HKCU:\\Control Panel\\Desktop",
         "values": [
-          { "name": "MenuShowDelay", "type": "String", "value": "100", "default": "400" }
+          { "name": "MenuShowDelay", "type": "String", "value": "100" }
         ]
       },
       {
         "path": "HKCU:\\Control Panel\\Mouse",
         "values": [
-          { "name": "MouseHoverTime", "type": "String", "value": "250", "default": "400" }
+          { "name": "MouseHoverTime", "type": "String", "value": "250" }
         ]
       }
     ]
@@ -531,7 +531,6 @@
       "Discourage silent suggested app installs. Keep installed apps and leave preferences editable."
     ],
     "resetPreview": "Restore your saved suggestion preferences and keep any changes you made since applying the tweak.",
-    "backupKey": "SOFTWARE\\windows-config\\twk\\ConsumerFeatures",
     "keys": [
       {
         "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
@@ -586,13 +585,13 @@
       {
         "path": "HKLM:\\System\\CurrentControlSet\\Control\\Power",
         "values": [
-          { "name": "HibernateEnabled", "type": "DWord", "value": 0, "default": 1 }
+          { "name": "HibernateEnabled", "type": "DWord", "value": 0 }
         ]
       },
       {
         "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FlyoutMenuSettings",
         "values": [
-          { "name": "ShowHibernateOption", "type": "DWord", "value": 0, "default": 1 }
+          { "name": "ShowHibernateOption", "type": "DWord", "value": 0 }
         ]
       }
     ]
@@ -603,19 +602,19 @@
     "preview": ["Deny device location access and disable the location service."],
     "resetPreview": "Restore saved location and service preferences.",
     "services": [
-      { "name": "lfsvc", "start": "Disabled", "default": "Manual" }
+      { "name": "lfsvc", "start": "Disabled" }
     ],
     "keys": [
       {
         "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location",
         "values": [
-          { "name": "Value", "type": "String", "value": "Deny", "default": "Allow" }
+          { "name": "Value", "type": "String", "value": "Deny" }
         ]
       },
       {
         "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Sensor\\Overrides\\{BFA794E4-F964-4FDB-90F6-51056BFE4B44}",
         "values": [
-          { "name": "SensorPermissionState", "type": "DWord", "value": 0, "default": 1 }
+          { "name": "SensorPermissionState", "type": "DWord", "value": 0 }
         ]
       }
     ]
@@ -640,10 +639,10 @@
     "preview": ["Disable Offline Files and Internet Connection Sharing. Set Maps Broker and Storage Service to Manual. This can break mobile hotspot."],
     "resetPreview": "Restore saved startup modes for Offline Files, sharing, maps and storage.",
     "services": [
-      { "name": "CscService", "start": "Disabled", "default": "Manual" },
-      { "name": "MapsBroker", "start": "Manual", "default": "Automatic" },
-      { "name": "StorSvc", "start": "Manual", "default": "Automatic" },
-      { "name": "SharedAccess", "start": "Disabled", "default": "Automatic" }
+      { "name": "CscService", "start": "Disabled" },
+      { "name": "MapsBroker", "start": "Manual" },
+      { "name": "StorSvc", "start": "Manual" },
+      { "name": "SharedAccess", "start": "Disabled" }
     ],
     "keys": []
   },
@@ -670,7 +669,7 @@
       {
         "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem",
         "values": [
-          { "name": "LongPathsEnabled", "type": "DWord", "value": 1, "default": 0 }
+          { "name": "LongPathsEnabled", "type": "DWord", "value": 1 }
         ]
       }
     ]
@@ -684,8 +683,8 @@
       {
         "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CrashControl",
         "values": [
-          { "name": "DisplayParameters", "type": "DWord", "value": 1, "default": 0 },
-          { "name": "DisableEmoticon", "type": "DWord", "value": 1, "default": 0 }
+          { "name": "DisplayParameters", "type": "DWord", "value": 1 },
+          { "name": "DisableEmoticon", "type": "DWord", "value": 1 }
         ]
       }
     ]
@@ -699,7 +698,7 @@
       {
         "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
         "values": [
-          { "name": "VerboseStatus", "type": "DWord", "value": 1, "default": 0 }
+          { "name": "VerboseStatus", "type": "DWord", "value": 1 }
         ]
       }
     ]
@@ -713,7 +712,7 @@
       {
         "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation",
         "values": [
-          { "name": "RealTimeIsUniversal", "type": "QWord", "value": 1, "default": 0 }
+          { "name": "RealTimeIsUniversal", "type": "QWord", "value": 1 }
         ]
       }
     ]

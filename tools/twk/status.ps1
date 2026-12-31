@@ -1,4 +1,4 @@
-# Compare live configuration, including tweaks applied by earlier setup versions.
+# Compare live settings with the requested tweaks.
 function Get-TwkState([bool[]]$Checks) {
     if (!$Checks.Count) { return 'Unavailable' }
     $matched = @($Checks -eq $true).Count

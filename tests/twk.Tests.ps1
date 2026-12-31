@@ -78,7 +78,6 @@ try {
         if (!$item.Keys.Count -and !$item.Services.Count) { throw "Missing values for $($item.Id)" }
         if ($item.Id -eq 'ConsumerFeatures') {
             if ($item.Keys.path -notlike 'HKCU:\*' -or $item.Keys.values.Count -ne 8) { throw 'Expected eight per-user preferences' }
-            if (($item.Keys.values.name | Sort-Object -Unique).Count -ne 8) { throw 'Duplicate preference backup name' }
         }
         if ($item.Id -eq 'FirefoxPolicies') {
             $names = $item.Keys.values.name
@@ -86,9 +85,10 @@ try {
                 throw 'Unexpected Firefox Home policies'
             }
         }
-        if ($item.backupKey) { $item.backupKey = "$base\$($item.Id)\backup" }
+        $originalModes = @{}
         foreach ($svc in $item.Services) {
-            $services[$svc.name] = [pscustomobject]@{ StartType = $svc.default; Status = 'Running' }
+            $originalModes[$svc.name] = if ($svc.start -eq 'Manual') { 'Automatic' } else { 'Manual' }
+            $services[$svc.name] = [pscustomobject]@{ StartType = $originalModes[$svc.name]; Status = 'Running' }
         }
         $i = 0
         foreach ($key in $item.Keys) {
@@ -146,7 +146,7 @@ try {
             Remove-ItemProperty $power HibernateEnabled
         }
         foreach ($svc in $item.Services) {
-            if ($services[$svc.name].StartType -ne $svc.default) { throw "Reset failed for $($svc.name)" }
+            if ($services[$svc.name].StartType -ne $originalModes[$svc.name]) { throw "Reset failed for $($svc.name)" }
         }
         if ((Get-TwkStatus $item) -ne 'Not applied') { throw "Reset failed $($item.Id)" }
         if ($item.Id -eq 'ConsumerFeatures') {
@@ -163,7 +163,7 @@ try {
             $prefs = Get-ItemProperty $path
             if ($prefs.SilentInstalledAppsEnabled -ne 1 -or $prefs.SystemPaneSuggestionsEnabled -ne 0 -or
                 $prefs.'SubscribedContent-310093Enabled' -ne 1 -or $null -ne $prefs.'SubscribedContent-338389Enabled' -or
-                (Test-Path "HKCU:\$($item.backupKey)")) { throw 'Preference restoration failed' }
+                (Get-Item -LiteralPath "HKCU:\$base\backup\Twk").ValueCount -ne 0) { throw 'Preference restoration failed' }
         }
         if ($item.Id -eq 'ChromePolicies') {
             $remaining = Get-ItemProperty $path

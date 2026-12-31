@@ -1,4 +1,3 @@
-# Keep the first pre-setup file separately from any legacy or user-owned .bak.
 # Unchanged files can be restored byte for byte, including their original encoding.
 function Get-TerminalSnapshot([string]$Path) {
     $bytes = Read-ConfigFile "$Path.windows-config.restore"
@@ -71,7 +70,6 @@ function Set-TerminalSettings([string]$Path) {
     if ($null -ne $bytes -and (_HasJsonComments ([IO.File]::ReadAllText($Path)))) {
         throw 'Terminal settings contain comments. Edit by hand to preserve them.'
     }
-    if (!(Get-TerminalSnapshot $Path)) { _BackupMergeFile $Path '.bak' }
     Install-TerminalFile $Path ([Text.Encoding]::UTF8.GetBytes($after + [Environment]::NewLine)) -Settings
 }
 

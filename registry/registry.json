@@ -59,7 +59,7 @@
     {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\CDP",
       "values": [
-        { "name": "RomeSdkChannelUserAuthzPolicy", "type": "DWord", "value": 0, "default": 1 },
+        { "name": "RomeSdkChannelUserAuthzPolicy", "type": "DWord", "value": 0 },
         { "name": "CdpSessionUserAuthzPolicy", "type": "DWord", "value": 0 }
       ]
     },
@@ -98,14 +98,14 @@
     {
       "path": "Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop",
       "values": [
-        { "name": "IconSize", "type": "DWord", "value": 32, "default": 48 }
+        { "name": "IconSize", "type": "DWord", "value": 32 }
       ]
     },
     {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
       "values": [
-        { "name": "RotatingLockScreenOverlayEnabled", "type": "DWord", "value": 0, "default": 1 },
-        { "name": "RotatingLockScreenEnabled", "type": "DWord", "value": 0, "default": 1 }
+        { "name": "RotatingLockScreenOverlayEnabled", "type": "DWord", "value": 0 },
+        { "name": "RotatingLockScreenEnabled", "type": "DWord", "value": 0 }
       ]
     },
     {
@@ -113,7 +113,7 @@
       "values": [
         { "name": "ShowRecentSection", "type": "DWord", "value": 0 },
         { "name": "AllAppsViewMode", "type": "DWord", "value": 2 },
-        { "name": "ShowPinnedSection", "type": "DWord", "value": 0, "default": 1 }
+        { "name": "ShowPinnedSection", "type": "DWord", "value": 0 }
       ]
     },
     {
@@ -131,15 +131,15 @@
     {
       "path": "Control Panel\\International",
       "values": [
-        { "name": "sShortDate", "type": "String", "value": "yyyy-MM-dd", "default": "M/d/yyyy" },
-        { "name": "sLongDate", "type": "String", "value": "dddd, MMMM d, yyyy", "default": "dddd, MMMM d, yyyy" },
-        { "name": "sDate", "type": "String", "value": "-", "default": "/" },
-        { "name": "iDate", "type": "String", "value": "2", "default": "0" },
-        { "name": "sShortTime", "type": "String", "value": "HH:mm", "default": "h:mm tt" },
-        { "name": "sTimeFormat", "type": "String", "value": "HH:mm:ss", "default": "h:mm:ss tt" },
-        { "name": "sTime", "type": "String", "value": ":", "default": ":" },
-        { "name": "iTime", "type": "String", "value": "1", "default": "0" },
-        { "name": "iTLZero", "type": "String", "value": "1", "default": "0" }
+        { "name": "sShortDate", "type": "String", "value": "yyyy-MM-dd" },
+        { "name": "sLongDate", "type": "String", "value": "dddd, MMMM d, yyyy" },
+        { "name": "sDate", "type": "String", "value": "-" },
+        { "name": "iDate", "type": "String", "value": "2" },
+        { "name": "sShortTime", "type": "String", "value": "HH:mm" },
+        { "name": "sTimeFormat", "type": "String", "value": "HH:mm:ss" },
+        { "name": "sTime", "type": "String", "value": ":" },
+        { "name": "iTime", "type": "String", "value": "1" },
+        { "name": "iTLZero", "type": "String", "value": "1" }
       ]
     },
     {
@@ -193,14 +193,14 @@
     {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
       "values": [
-        { "name": "LaunchTo", "type": "DWord", "value": 1, "default": 2 },
-        { "name": "UseCompactMode", "type": "DWord", "value": 1, "default": 0 },
-        { "name": "HideFileExt", "type": "DWord", "value": 0, "default": 1 },
-        { "name": "Hidden", "type": "DWord", "value": 1, "default": 2 },
+        { "name": "LaunchTo", "type": "DWord", "value": 1 },
+        { "name": "UseCompactMode", "type": "DWord", "value": 1 },
+        { "name": "HideFileExt", "type": "DWord", "value": 0 },
+        { "name": "Hidden", "type": "DWord", "value": 1 },
         { "name": "ShowSyncProviderNotifications", "type": "DWord", "value": 0 },
         { "name": "Start_TrackDocs", "type": "DWord", "value": 0 },
         { "name": "Start_TrackProgs", "type": "DWord", "value": 0 },
-        { "name": "IsEnabled", "type": "DWord", "value": 0, "default": 1 },
+        { "name": "IsEnabled", "type": "DWord", "value": 0 },
         { "name": "ShowTaskViewButton", "type": "DWord", "value": 0 },
         { "name": "TaskbarAl", "type": "DWord", "value": 0 },
         { "name": "IsBatteryPercentageEnabled", "type": "DWord", "value": 1 },

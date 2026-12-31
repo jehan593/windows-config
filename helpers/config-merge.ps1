@@ -196,10 +196,10 @@ function ConvertFrom-ConfigJson([byte[]]$Bytes) {
     return $settings
 }
 
-function _BackupMergeFile([string]$Path, [string]$Suffix = '.ai-bak')
+function _BackupMergeFile([string]$Path)
 {
     if (!(Test-Path -LiteralPath $Path -ErrorAction Stop)) { return }
-    $backup = "$Path$Suffix"
+    $backup = "$Path.ai-bak"
     if (Test-Path -LiteralPath $backup -ErrorAction Stop) {
         $item = Get-Item -LiteralPath $backup -Force -ErrorAction Stop
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {

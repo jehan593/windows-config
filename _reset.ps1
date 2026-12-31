@@ -158,22 +158,6 @@ $wpmRemoved = Invoke-ResetStep 'WPM' {
 }
 if (!$wpmRemoved) {
     Write-Host 'Leaving WPM data and Wireproxy in place.' -ForegroundColor Yellow
-} else {
-    $wireproxyBinDir = "$configScriptsDir\bin"
-    Invoke-ResetStep 'Legacy Wireproxy files' {
-        Remove-ResetFile "$wireproxyBinDir\wireproxy.exe"
-        Remove-ResetFile "$wireproxyBinDir\wireproxy.version"
-        if ((Test-Path -LiteralPath $wireproxyBinDir) -and !(Get-ChildItem -LiteralPath $wireproxyBinDir -Force)) {
-            [IO.Directory]::Delete($wireproxyBinDir)
-        }
-    }
-    Invoke-ResetStep 'Legacy Wireproxy PATH' {
-        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-        $parts = $userPath -split ';'
-        if ($wireproxyBinDir -in $parts) {
-            [Environment]::SetEnvironmentVariable('Path', (($parts -ne $wireproxyBinDir) -join ';'), 'User')
-        }
-    }
 }
 
 Write-Host '> GitGet tools' -ForegroundColor Blue

@@ -129,12 +129,8 @@ function Set-OpenCodeMenu([switch]$Reset)
                 $parentKey = $hklm.OpenSubKey($parent, $true)
                 $removed = $false
                 if ($parentKey) {
-                    foreach ($sub in $parentKey.GetSubKeyNames()) {
-                        if ($sub -like 'OpenWithOpenCode*') {
-                            $parentKey.DeleteSubKeyTree($sub)
-                            $removed = $true
-                        }
-                    }
+                    $removed = $parentKey.GetSubKeyNames() -contains 'OpenWithOpenCode'
+                    if ($removed) { $parentKey.DeleteSubKeyTree('OpenWithOpenCode') }
                     $parentKey.Close()
                 }
                 if (!$cmd) {
@@ -175,7 +171,6 @@ function Set-TakeOwnershipMenu([switch]$Reset)
             $hklm = [Microsoft.Win32.Registry]::LocalMachine
             $removed = $false
             foreach ($stale in @("SOFTWARE\Classes\*\shell\TakeOwnership",
-                                "SOFTWARE\Classes\*\shell\runas",
                                 "SOFTWARE\Classes\Directory\shell\TakeOwnership",
                                 "SOFTWARE\Classes\Drive\shell\runas")) {
                 $existing = $hklm.OpenSubKey($stale)
@@ -236,13 +231,10 @@ function Set-FirewallMenu([switch]$Reset)
         try {
             $hklm = [Microsoft.Win32.Registry]::LocalMachine
             $parentRel = "SOFTWARE\Classes\exefile\shell\RegtwkFirewall"
-            $removed = $false
-            foreach ($old in @($parentRel, "SOFTWARE\Classes\*\shell\RegtwkFirewall", "SOFTWARE\Classes\exefile\shell\WinhanceFirewall")) {
-                $existing = $hklm.OpenSubKey($old)
-                if ($existing) { $existing.Close(); $hklm.DeleteSubKeyTree($old); $removed = $true }
-            }
+            $existing = $hklm.OpenSubKey($parentRel)
+            if ($existing) { $existing.Close(); $hklm.DeleteSubKeyTree($parentRel) }
             if ($resetMenu) {
-                if ($removed) { Write-Host "Removed 'Windows Firewall' context menu." -ForegroundColor Green }
+                if ($existing) { Write-Host "Removed 'Windows Firewall' context menu." -ForegroundColor Green }
                 else { Write-Host "Not present: Windows Firewall menu." -ForegroundColor Yellow }
                 return
             }

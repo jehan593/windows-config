@@ -91,8 +91,8 @@ try {
     [IO.Directory]::CreateDirectory("$gitget\bin") | Out-Null
     Set-Content -LiteralPath $exe -Value 'locked'
     @{ apps = @{
-        locked = @{ install_type='portable'; bin_dir="$gitget\bin"; installed=@{path=$exe} }
-        other = @{ install_type='installer' }
+        locked = @{ install_type='portable'; tag_family='v'; pattern_explicit=$false; bin_dir="$gitget\bin"; installed=@{path=$exe} }
+        other = @{ install_type='installer'; tag_family='v'; pattern_explicit=$false }
     } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath
     $lock = [IO.File]::Open($exe, 'Open', 'Read', 'None')
     try {

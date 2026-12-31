@@ -82,7 +82,8 @@ try {
         [IO.File]::WriteAllText($file, $original)
         $result = Set-JsonSettings $file $wanted
         Assert (!$result.Success -and $result.Error -like '*backup failure*' -and [IO.File]::ReadAllText($file) -ceq $original) 'JSON write despite backup failure'
-        AssertThrows { Set-TerminalSettings $file } 'Terminal ignored backup failure'
+        $null = [IO.Directory]::CreateDirectory("$file.windows-config.restore")
+        AssertThrows { Set-TerminalSettings $file } 'Terminal ignored an unusable restore path'
         Assert ([IO.File]::ReadAllText($file) -ceq $original) 'Terminal wrote despite backup failure'
         $toml = Join-Path $root 'blocked.toml'
         [IO.File]::WriteAllText($toml, '[tui]')
@@ -158,7 +159,8 @@ try {
     Assert ((Set-TerminalSettings $terminal) -eq 'Current' -and [IO.File]::GetLastWriteTimeUtc($terminal).Year -eq 2020) 'Terminal rerun rewrote the file'
     [IO.File]::WriteAllText($terminal, '{"copyOnSelect":true}')
     Assert ((Set-TerminalSettings $terminal) -eq 'Succeeded') 'Missing profiles not initialized'
-    Assert ([IO.File]::ReadAllText("$terminal.bak") -ceq $original) 'Terminal backup overwritten'
+    Assert (!(Test-Path "$terminal.bak")) 'Unexpected duplicate Terminal backup'
+    Assert ([Text.Encoding]::UTF8.GetString((Get-TerminalSnapshot $terminal).original) -ceq $original) 'Terminal backup overwritten'
     foreach ($invalid in '{"profiles":[]}', '{"profiles":{"list":{}}}', '{broken', '{/* keep */"copyOnSelect":true}') {
         [IO.File]::WriteAllText($terminal, $invalid)
         AssertThrows { Set-TerminalSettings $terminal } 'Unsupported Terminal input not rejected'
@@ -171,11 +173,11 @@ try {
     Assert ((Restore-TerminalFile $fresh -Settings) -eq 'Restored' -and !(Test-Path $fresh)) 'Did not remove unchanged setup-created settings'
     Assert ((Restore-TerminalFile $fresh -Settings) -eq 'Skipped') 'Repeated Terminal reset changed state'
     [IO.File]::WriteAllText($fresh, $original)
-    [IO.File]::WriteAllText("$fresh.bak", 'legacy backup')
+    [IO.File]::WriteAllText("$fresh.bak", 'user backup')
     $null = Set-TerminalSettings $fresh
     $null = Set-TerminalSettings $fresh
     Assert ((Restore-TerminalFile $fresh -Settings) -eq 'Restored' -and [IO.File]::ReadAllText($fresh) -ceq $original) 'Did not restore exact Terminal file'
-    Assert ([IO.File]::ReadAllText("$fresh.bak") -ceq 'legacy backup') 'Changed or consumed an unrelated backup'
+    Assert ([IO.File]::ReadAllText("$fresh.bak") -ceq 'user backup') 'Changed or consumed an unrelated backup'
     $null = Set-TerminalSettings $fresh
     $edited = Get-Content $fresh -Raw | ConvertFrom-Json -AsHashtable
     $edited.profiles.defaults.font.size = 18

@@ -15,6 +15,7 @@ In reviews using this file, briefly mention relevant standing preferences as int
 - Keep Codex setup scoped to the standalone profile. The extra T3-managed profiles are temporary.
 - Restore saved Windows Terminal settings, managed registry values and service startup preferences on reset. Preserve later edits and leave untracked settings alone.
 - Keep the UTC hardware clock tweak in the normal `twk` confirmation. Do not add a separate prompt for it.
+- Never add or retain backward compatibility code for retired project implementations, commands, or data formats. Remove obsolete paths when replacing them. If existing local data needs conversion, back it up and migrate it once outside the project. Verify the current implementation can use the converted data.
 
 ## Twin projects
 
