@@ -25,6 +25,7 @@ function Get-TwkStatus($Item, $FirewallRules, $Details) {
     $ErrorActionPreference = 'Stop'
     try {
         $checks = switch ($Item.Id) {
+            'PauseUpdatesAtLogon' { return Invoke-TwkPauseTask -Status }
             'GitMenu' {
                 foreach ($parent in 'Directory','Directory\Background') {
                     foreach ($verb in 'git_gui','git_shell') {

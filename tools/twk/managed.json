@@ -730,5 +730,15 @@
         ]
       }
     ]
+  },
+  {
+    "id": "PauseUpdatesAtLogon",
+    "name": "Pause Windows Update 5 seconds after sign-in",
+    "preview": [
+      "Schedule a 35-day Windows Update pause for this PC 5 seconds after you sign in. Keep any active pause.",
+      "This can delay security fixes. Use upw or upall to resume updates until the next sign-in."
+    ],
+    "resetPreview": "Remove the sign-in task. Keep the current pause until it expires or you resume updates.",
+    "keys": []
   }
 ]

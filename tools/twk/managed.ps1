@@ -1,4 +1,5 @@
 . "$PSScriptRoot\..\..\helpers\registry-value.ps1"
+. "$PSScriptRoot\pause-updates.ps1"
 
 function Get-ManagedTweaks {
     Get-Content "$PSScriptRoot\managed.json" -Raw | ConvertFrom-Json |
@@ -107,6 +108,7 @@ function Invoke-ManagedTweak($Item, [switch]$Reset) {
     $ErrorActionPreference = 'Stop'
     switch ($Item.Id) {
         'SettingsHome' { Set-SettingsHomeVisibility -Reset:$Reset }
+        'PauseUpdatesAtLogon' { Invoke-TwkPauseTask -Reset:$Reset }
         default {
             foreach ($service in $Item.Services) { Set-TwkService $service -Reset:$Reset }
             Set-TwkRegistry $Item.Keys -Reset:$Reset

@@ -27,7 +27,7 @@ $items = Get-TwkTweaks
     function gsudo.exe { $calls.Add($args[$args.IndexOf('-Ids') + 1]); $script:LASTEXITCODE = 0 }
     function Read-Host($Prompt) { $prompts.Add($Prompt); return '' }
     try {
-        foreach ($ids in 'UtcClock','LongPaths,UtcClock') {
+        foreach ($ids in 'UtcClock','LongPaths,UtcClock','PauseUpdatesAtLogon') {
             $numbers = ($items | Where-Object Id -in ($ids -split ',')).Number
             $prompts = [Collections.Generic.List[string]]::new()
             $calls = [Collections.Generic.List[string]]::new()
@@ -72,9 +72,98 @@ function powercfg.exe($option, $mode) {
 }
 $base = "Software\windows-config-twk-test-$([guid]::NewGuid())"
 try {
+    & {
+        $item = $items | Where-Object Id -eq 'PauseUpdatesAtLogon'
+        if (!$item -or !$item.CanReset) { throw 'Missing resettable update pause task' }
+        # Build a real task definition in memory. Never register it with Windows.
+        $service = New-Object -ComObject Schedule.Service
+        $service.Connect()
+        $fake = [pscustomobject]@{ Task=$null }
+        $fake | Add-Member ScriptMethod Connect {}
+        $fake | Add-Member ScriptMethod GetFolder { $this }
+        $fake | Add-Member ScriptMethod GetTask { $this.Task }
+        $fake | Add-Member ScriptMethod NewTask { $service.NewTask(0) }
+        $fake | Add-Member ScriptMethod RegisterTaskDefinition {
+            param($name, $definition, $mode, $sid, $password, $logon)
+            if ($this.Task -or $mode -ne 2 -or $password -or $logon -ne 2) { throw 'Unexpected task registration' }
+            $this.Task = [pscustomobject]@{ Definition=$definition; Xml=$definition.XmlText; Enabled=$true }
+        }
+        $fake | Add-Member ScriptMethod DeleteTask { $this.Task = $null }
+        function New-Object($ComObject) {
+            if ($ComObject -ne 'Schedule.Service') { throw "Unexpected COM object $ComObject" }
+            $fake
+        }
+        if ((Get-TwkStatus $item) -ne 'Not applied') { throw 'Missing task reported as applied' }
+        Invoke-ManagedTweak $item
+        Invoke-ManagedTweak $item
+        if ((Get-TwkStatus $item) -ne 'Applied') { throw 'Sign-in task not recognized' }
+        if (([xml]$fake.Task.Xml).Task.Principals.Principal.LogonType -ne 'S4U') { throw 'Expected a non-interactive desktop' }
+        $fake.Task.Definition.Principal.LogonType = 3
+        if ((Get-TwkStatus $item) -ne 'Partial') { throw 'Interactive task reported as applied' }
+        $fake.Task.Definition.Principal.LogonType = 2
+        $fake.Task.Enabled = $false
+        if ((Get-TwkStatus $item) -ne 'Partial') { throw 'Disabled task reported as applied' }
+        Invoke-ManagedTweak $item
+        if (!$fake.Task.Enabled) { throw 'Disabled task not re-enabled' }
+
+        # Exercise the actual command with all writes confined to the test key.
+        $testRoot = "HKCU:\$base\pause"
+        $path = "$testRoot\UX\Settings"
+        $statusPath = "$testRoot\UpdatePolicy\Settings"
+        New-Item $path -Force | Out-Null
+        $command = ([xml]$fake.Task.Xml).Task.Actions.Exec.Arguments
+        $command = $command.Replace('HKLM:\SOFTWARE\Microsoft\WindowsUpdate', $testRoot)
+        if ($command -match 'HKLM' -or !$command.Contains($testRoot) -or $command -notmatch '(?s)-Command "([^"]*)"$') {
+            throw 'Cannot isolate the pause command'
+        }
+        $pause = [scriptblock]::Create($Matches[1])
+        & $pause
+        $values = Get-ItemProperty $path
+        $start = [datetimeoffset]$values.PauseUpdatesStartTime
+        $end = [datetimeoffset]$values.PauseUpdatesExpiryTime
+        if (($end - $start).TotalDays -ne 35 -or $end -le [datetimeoffset]::Now) { throw 'Invalid pause dates' }
+        foreach ($kind in 'Feature','Quality') {
+            if ($values."Pause$($kind)UpdatesStartTime" -ne $values.PauseUpdatesStartTime -or
+                $values."Pause$($kind)UpdatesEndTime" -ne $values.PauseUpdatesExpiryTime) { throw "Invalid $kind pause" }
+        }
+        $dates = 'PauseFeatureUpdatesEndTime','PauseQualityUpdatesEndTime','PauseUpdatesExpiryTime'
+        Remove-ItemProperty $path -Name $dates
+        $manual = [datetime]::UtcNow.AddDays(2).ToString('o')
+        foreach ($name in $dates) {
+            Set-ItemProperty $path $name $manual
+            & $pause
+            if ((Get-ItemProperty $path).$name -ne $manual) { throw "Existing $name was extended" }
+            Remove-ItemProperty $path $name
+        }
+        New-Item $statusPath -Force | Out-Null
+        foreach ($flag in 'PausedFeatureStatus','PausedQualityStatus') {
+            Set-ItemProperty $statusPath $flag 1
+            & $pause
+            if ((Get-ItemProperty $path).PauseUpdatesExpiryTime) { throw "Ignored active $flag" }
+            Set-ItemProperty $statusPath $flag 2 # Windows has automatically resumed updates.
+        }
+        foreach ($name in $dates) {
+            Set-ItemProperty $path $name '2000-01-01T00:00:00Z'
+        }
+        & $pause
+        if ([datetimeoffset](Get-ItemProperty $path).PauseUpdatesExpiryTime -le [datetimeoffset]::Now) { throw 'Expired pause ignored' }
+
+        $source = $fake.Task.Definition.RegistrationInfo.Source
+        $fake.Task.Definition.RegistrationInfo.Source = 'unrelated'
+        if ((Get-TwkStatus $item) -ne 'Conflict') { throw 'Foreign task missed' }
+        foreach ($reset in $true,$false) {
+            $failed = $false
+            try { Invoke-ManagedTweak $item -Reset:$reset } catch { $failed = $true }
+            if (!$failed -or !$fake.Task) { throw 'Foreign task modified' }
+        }
+        $fake.Task.Definition.RegistrationInfo.Source = $source
+        Invoke-ManagedTweak $item -Reset
+        Invoke-ManagedTweak $item -Reset
+        if ($fake.Task) { throw 'Sign-in task still present after reset' }
+    }
     foreach ($item in $items | Where-Object { !$_.Apply }) {
         if (!$item.CanReset -or !$item.Preview -or !$item.ResetPreview) { throw "Incomplete $($item.Id)" }
-        if ($item.Id -eq 'SettingsHome') { continue }
+        if ($item.Id -in 'SettingsHome','PauseUpdatesAtLogon') { continue }
         if (!$item.Keys.Count -and !$item.Services.Count) { throw "Missing values for $($item.Id)" }
         if ($item.Id -eq 'ConsumerFeatures') {
             if ($item.Keys.path -notlike 'HKCU:\*' -or $item.Keys.values.Count -ne 8) { throw 'Expected eight per-user preferences' }
@@ -200,4 +289,4 @@ try {
 } finally {
     [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($base, $false)
 }
-Write-Host 'Menu IDs, ownership, registry apply, rerun, live status and reset passed.'
+Write-Host 'Menu IDs, ownership, registry apply, sign-in task, rerun, live status and reset passed.'

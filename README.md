@@ -21,6 +21,7 @@ My personal Windows configuration with setup and selective reset.
   - `twk` — select optional tweaks with Tab, then press Enter to preview and confirm. Use `twk -r` to reset selected tweaks.
     - Menu numbers follow list order and match in both menus. Status reflects local configuration when the menu opens. Partial means only some settings match. The telemetry entry lists mismatched tasks, services and registry values. Action is a one-time operation.
     - Select **Use UTC for the hardware clock** only if your hardware clock uses UTC. If it uses local time, Windows time can shift after reboot.
+    - **Pause Windows Update 5 seconds after sign-in** runs in the background under your account without opening a console. It requests a 35-day pause for the whole PC unless a pause is already active. This can delay security fixes. Use `upw`, `upall` or **Resume updates** in Settings to resume until the next sign-in. The menu shows the task's status. Check the actual pause date in Windows Update. Removing the task with `twk -r` leaves the current pause unchanged.
     - The OpenCode context menu requires `opencode` on PATH. You can still remove the menu after uninstalling OpenCode.
     - Select **Repair Codex CLI command (WinGet)** to repair a missing or broken Codex CLI symlink after a WinGet update.
   - `timer` — full-screen countdown timer
