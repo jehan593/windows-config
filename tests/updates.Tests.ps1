@@ -86,6 +86,43 @@ foreach ($file in 'windows-update','nvidia-update','system-updates') {
 }
 
 & {
+    # Check the real NVIDIA dispatch without starting an elevated process.
+    function Get-TestTarget { @{ Exe='C:\Test\NVCleanstall.exe' } }
+    function Get-Command { @{ Source='test-gsudo.exe' } }
+    function Invoke-TestHelper($Name, $Command, $Options, $TimeoutSeconds) {
+        $deadlines.Add($Options[$Options.IndexOf('-DeadlineTicks') + 1])
+        $events.Add("$Name $TimeoutSeconds")
+        if ($Options -contains '-Apply') { throw 'Simulated driver failure' }
+        @{ Text='Recommendation received' }
+    }
+    Set-Alias Get-NvidiaTarget Get-TestTarget -Scope Local
+    Set-Alias Invoke-UpdateHelper Invoke-TestHelper -Scope Local
+    function Write-Progress($Activity, [switch]$Completed) {
+        $events.Add("$Activity $Completed")
+    }
+    function Write-Host($Object, $ForegroundColor) { $events.Add($Object.Trim()) }
+    $events = [Collections.Generic.List[string]]::new()
+    $deadlines = [Collections.Generic.List[long]]::new()
+    $ConfigPath = (Resolve-Path "$PSScriptRoot\..").Path
+    $earliest = [datetime]::UtcNow.AddSeconds(180).Ticks
+    $sequence = '>NVIDIA Driver,Waiting for NVCleanstall... False,NVCleanstall 180,Waiting for NVCleanstall... True'
+    _ShowSystemUpdate Nvidia
+    Assert (($events -join ',') -eq "$sequence,Recommendation received") 'cup printed NVIDIA progress before its title or lost the result'
+    $events.Clear()
+    AssertThrows { _ShowSystemUpdate Nvidia -Apply } 'NVIDIA failure lost'
+    Assert (($events -join ',') -eq $sequence) 'upall misplaced or repeated the NVIDIA title on failure'
+    $events.Clear()
+    AssertThrows { upnv } 'Standalone driver failure lost'
+    Assert (($events -join ',') -eq $sequence) 'upnv misplaced or repeated the NVIDIA title'
+    $latest = [datetime]::UtcNow.AddSeconds(180).Ticks
+    foreach ($deadline in $deadlines) {
+        Assert ($deadline -ge $earliest -and $deadline -le $latest) 'Elevated helper received a different deadline'
+        Assert-NvidiaHelperActive $deadline
+    }
+    AssertThrows { Assert-NvidiaHelperActive ([datetime]::UtcNow.AddSeconds(-1).Ticks) } 'Expired NVIDIA helper kept polling'
+}
+
+& {
     $office = @{ ProductReleaseIds='ProPlus2024Volume, VisioPro2024Volume'; ClientCulture='en-us'; Platform='x86' }
     function Test-Path($path) { $path -like '*WOW6432Node*Configuration' }
     function Get-ItemProperty($path) {
@@ -129,7 +166,7 @@ foreach ($file in 'windows-update','nvidia-update','system-updates') {
     function Get-AuthenticodeSignature { @{ Status='Valid'; SignerCertificate=@{Subject='CN=Other'} } }
     function Get-Item { @{ VersionInfo=@{OriginalFilename='NVCleanstall.exe'} } }
     function Get-Process { $true }
-    AssertThrows { Invoke-NvidiaUpdate -Exe 'C:\Custom\NVCleanstall.exe' } 'Accepted a different publisher'
+    AssertThrows { Invoke-NvidiaUpdate -Exe 'C:\Custom\NVCleanstall.exe' -DeadlineTicks ([datetime]::UtcNow.AddMinutes(3).Ticks) } 'Accepted a different publisher'
 }
 
 & {

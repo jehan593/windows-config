@@ -848,23 +848,30 @@ function _ShowStoreUpdates
 function _ShowSystemUpdate($Name, $Job, [switch]$Apply, [switch]$Standalone)
 {
     $title = @{ Office='Microsoft Office'; Windows='Windows Update'; Nvidia='NVIDIA Driver' }[$Name]
-    if ($Standalone) { Write-Host "`n>$title" -ForegroundColor Blue }
+    # An available check can start reporting progress before its result arrives.
+    $shown = [ref]$false
+    $showTitle = {
+        if (!$shown.Value) {
+            Write-Host "`n>$title" -ForegroundColor Blue
+            $shown.Value = $true
+        }
+    }
+    if ($Standalone) { & $showTitle }
     try {
         if ($Job) {
             $result = Receive-Job $Job -Wait -ErrorAction Stop
             if ($Job.State -ne 'Completed' -or !$result.Text) { throw "$Name check returned no result" }
         } else {
-            $result = & "$ConfigPath\helpers\system-updates.ps1" $Name -Apply:$Apply
+            $result = & "$ConfigPath\helpers\system-updates.ps1" $Name -Apply:$Apply -OnReady $showTitle
         }
         if (!$Standalone -and $result.Unavailable) { return }
     } catch {
-        # Bulk commands defer the title until we know the section isn't absent.
-        if (!$Standalone) { Write-Host "`n>$title" -ForegroundColor Blue }
+        & $showTitle
         throw
     } finally {
         if ($Job) { Remove-Job $Job -Force -ErrorAction SilentlyContinue }
     }
-    if (!$Standalone) { Write-Host "`n>$title" -ForegroundColor Blue }
+    & $showTitle
     Write-Host $result.Text -ForegroundColor $result.Color
 }
 
@@ -1462,6 +1469,25 @@ function cons-mode
 # ==============================================================================
 # 11. THIRD PARTY TOOLS
 # ==============================================================================
+function _DownloadBraveProfileManager($Path)
+{
+    $url = 'https://raw.githubusercontent.com/jehan593/brave-profile-manager/main/brave-profile-manager.ps1'
+    & "$env:SystemRoot\System32\curl.exe" --disable --fail --silent --show-error --max-time 60 --output $Path $url
+    if ($LASTEXITCODE -ne 0 -or !(Get-Item -LiteralPath $Path -ErrorAction Ignore).Length) {
+        throw 'Failed to download Brave Profile Manager.'
+    }
+}
+
+function bpm
+{
+    $path = Join-Path ([IO.Path]::GetTempPath()) "brave-profile-manager-$([guid]::NewGuid()).ps1"
+    try {
+        _DownloadBraveProfileManager $path
+        & "$PSHOME\pwsh.exe" -NoProfile -File $path @args
+        if ($LASTEXITCODE -ne 0) { throw "Brave Profile Manager exited with code $LASTEXITCODE." }
+    } finally { [IO.File]::Delete($path) }
+}
+
 function ctt
 {
     Invoke-RestMethod https://christitus.com/win | Invoke-Expression

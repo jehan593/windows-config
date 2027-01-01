@@ -32,8 +32,8 @@ try {
             . $profilePath
             . $profilePath
             Assert (!$script:_origPromptDef -and !$_origPromptDef) 'Fallback prompt wrapped itself'
-            $loaded = @(Get-Command cup,gitget,twk,wgm | Where-Object { $_.ScriptBlock.File -eq $profilePath })
-            Assert ($loaded.Count -eq 4) 'Missing utilities stopped profile loading'
+            $loaded = @(Get-Command cup,gitget,twk,wgm,bpm | Where-Object { $_.ScriptBlock.File -eq $profilePath })
+            Assert ($loaded.Count -eq 5) 'Missing utilities stopped profile loading'
             Assert (!('Win32.Power' -as [type])) 'Power helper loaded at startup'
             $failure = $null
             try { cleanimg 'missing.png' } catch { $failure = $_.Exception.Message }
@@ -43,6 +43,27 @@ try {
             $env:PATH = $originalPath
             $env:WINDOWS_CONFIG_PATH = $config
         }
+    }
+    & {
+        # Run only a local stub in the child shell, including on download failure.
+        $downloads = [Collections.Generic.List[string]]::new()
+        function _DownloadBraveProfileManager($Path) {
+            $downloads.Add($Path)
+            Set-Content -LiteralPath $Path -Value '$args -join "|"; exit 0'
+            if ($mode -eq 'download') { throw 'Incomplete download' }
+            if ($mode -eq 'script') { Set-Content -LiteralPath $Path -Value 'exit 7' }
+        }
+        $mode = 'success'
+        Assert ((bpm 'two words' '--test') -eq 'two words|--test') 'bpm lost argument boundaries'
+        Assert (!(Test-Path -LiteralPath $downloads[-1])) 'bpm left its script after success'
+        foreach ($mode in 'download','script') {
+            $failure = $null
+            try { bpm } catch { $failure = $_.Exception.Message }
+            $expected = if ($mode -eq 'download') { 'Incomplete download' } else { '*exited with code 7*' }
+            Assert ($failure -like $expected) "bpm hid the $mode failure"
+            Assert (!(Test-Path -LiteralPath $downloads[-1])) "bpm left a file after $mode failure"
+        }
+        Assert (($downloads | Sort-Object -Unique).Count -eq 3) 'bpm reused a download path'
     }
     $first = Join-Path $root 'first.txt'
     $second = Join-Path $root 'second.txt'

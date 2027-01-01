@@ -1,4 +1,8 @@
-param([Parameter(Mandatory)][ValidateSet('Office','Windows','Nvidia')][string]$Name, [switch]$Apply)
+param(
+    [Parameter(Mandatory)][ValidateSet('Office','Windows','Nvidia')][string]$Name,
+    [switch]$Apply,
+    [scriptblock]$OnReady
+)
 $ErrorActionPreference = 'Stop'
 
 function Get-OfficeProductName($Config) {
@@ -163,8 +167,16 @@ if ($Apply) { $options += '-Apply' }
 if ($Name -eq 'Nvidia') {
     $target = Get-NvidiaTarget
     if ($target.Unavailable) { return $target }
-    $options = @('--direct', $shell) + $options + @('-Exe', $target.Exe)
+    if ($OnReady) { & $OnReady }
+    # Killing the gsudo client does not reliably stop the elevated PowerShell process.
+    # Share one deadline so the helper can end polling and close its own window.
+    $timeoutSeconds = 180
+    $deadline = [datetime]::UtcNow.AddSeconds($timeoutSeconds).Ticks
+    $options = @('--direct', $shell) + $options + @('-Exe', $target.Exe, '-DeadlineTicks', $deadline)
     $gsudo = (Get-Command gsudo.exe -CommandType Application -ErrorAction Stop).Source
-    return Invoke-UpdateHelper 'NVCleanstall' $gsudo $options 60
+    $activity = 'Waiting for NVCleanstall...'
+    Write-Progress -Activity $activity
+    try { return Invoke-UpdateHelper 'NVCleanstall' $gsudo $options $timeoutSeconds }
+    finally { Write-Progress -Activity $activity -Completed }
 }
 return Invoke-UpdateHelper 'Windows Update' $shell $options 120
