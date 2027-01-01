@@ -176,17 +176,13 @@ function _TestIsWindowsAsset($AssetName) {
     if ($ext -in @(".exe", ".msi", ".msix", ".msixbundle")) { return $true }
     # Target triples of the other platforms.
     if ($name -match 'linux|darwin|macos|macosx|apple|freebsd|openbsd|netbsd|dragonfly|solaris|illumos|android|wasm|musl|mus1|alpine|centos|ubuntu|debian|fedora|suse|cygwin') { return $false }
-    # Windows markers.
-    if ($name -match 'windows|win32|win64|mingw|msvc|(^|[._-])win[0-9]*([._-]|$)') { return $true }
-    # No platform in the name - it is a Windows build.
+    # Accept Windows and platform-neutral names.
     return $true
 }
 
 function _TestIsAnyPayloadAsset($AssetName) {
     # Any payload gitget could install, whatever kind it is.
-    if (_TestIsInstallerAsset $AssetName) { return $true }
-    if ((_TestIsArchiveAsset $AssetName) -and (_TestIsWindowsAsset $AssetName) -and -not (_TestIsSourceAsset $AssetName)) { return $true }
-    return $false
+    return (_TestIsInstallerAsset $AssetName) -or (_TestIsInstallableAsset $AssetName archive)
 }
 
 function _NormalizeAlias($Raw) {
@@ -202,7 +198,7 @@ function _NormalizeAlias($Raw) {
 function _TestIsInstallableAsset($AssetName, $InstallType) {
     switch ($InstallType) {
         'portable' { return (_TestIsPortableAsset $AssetName) }
-        'archive'  { return ((_TestIsArchiveAsset $AssetName) -and (_TestIsWindowsAsset $AssetName)) }
+        'archive'  { return (_TestIsArchiveAsset $AssetName) -and (_TestIsWindowsAsset $AssetName) -and !(_TestIsSourceAsset $AssetName) }
         default    { return (_TestIsInstallerAsset $AssetName) }
     }
 }
@@ -798,16 +794,20 @@ function _TestDisplayNameMatch($DisplayName, $Needle) {
     return ($DisplayName -match "(?i)(^|[^a-z0-9])$pattern([^a-z0-9]|$)")
 }
 
-function _GetVersionFromRegistry($App, $AppName, $Scan) {
+function _ReadUninstallRegistry {
     $roots = @(
         "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
         "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
         "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
     )
+    Get-ItemProperty -Path $roots -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName }
+}
+
+function _GetVersionFromRegistry($App, $AppName, $Scan) {
     # Only share reads within a scan. Installation and post-install detection need fresh data.
     $entries = $Scan.Registry
     if ($null -eq $entries) {
-        $entries = @(Get-ItemProperty -Path $roots -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName })
+        $entries = @(_ReadUninstallRegistry)
         if ($null -ne $Scan) { $Scan.Registry = $entries }
     }
     if (-not $entries) { return $null }
@@ -840,12 +840,7 @@ function _GetVersionFromRegistry($App, $AppName, $Scan) {
 }
 
 function _GetUninstallEntries {
-    $roots = @(
-        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
-        "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
-    )
-    return @(Get-ItemProperty -Path $roots -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | ForEach-Object {
+    return @(_ReadUninstallRegistry | ForEach-Object {
         [pscustomobject]@{ key = "$($_.PSPath)"; display_name = $_.DisplayName; display_version = $_.DisplayVersion }
     })
 }
@@ -923,30 +918,23 @@ function _GetVersionFromWinget($App, $AppName) {
     return $null
 }
 
-function _GetInstalledVersionPortable($AppName, $App) {
-    # Portable payloads have no installer, no uninstall entry and usually no
-    # version metadata - so the state we recorded is the primary source and
-    # the program's own answer is the fallback for copies we did not install.
-    $state = $App.installed
-    $statePath = $state.path
-
-    $exePath = $statePath
-    if (-not $exePath) { $exePath = _FindInstalledExe $App $AppName }
-
-    if ($state -and $state.version) {
-        if (-not $statePath -or -not [System.IO.File]::Exists($statePath)) {
-            return @{ version = $null; source = "missing" }
-        }
-        $hash = _GetFileSha256 $statePath
-        if ($hash -and $state.sha256 -and $hash -eq $state.sha256) {
+function _GetInstalledVersion($AppName, $App, $Scan) {
+    $installer = $App.install_type -eq 'installer'
+    # Trust a portable install record only while the file still matches.
+    $state = if (!$installer) { $App.installed }
+    if ($state.version) {
+        if (![IO.File]::Exists($state.path)) { return @{ version = $null; source = "missing" } }
+        if ($state.sha256 -and (_GetFileSha256 $state.path) -eq $state.sha256) {
             return @{ version = $state.version; source = "state" }
         }
     }
 
-    # The payload changed on disk (self-update or manual replacement): ask the
-    # program itself.
+    $exePath = if ($state.path) { $state.path } else { _FindInstalledExe $App $AppName }
+    if (!$exePath -and ($App.version_command -or ($installer -and $App.version_exe))) {
+        throw "Configured version executable not found: $($App.version_exe)"
+    }
+    # Only launch a program when a version command was explicitly configured.
     if ($App.version_command) {
-        if (-not $exePath) { throw "Configured version executable not found: $($App.version_exe)" }
         $v = _GetVersionFromCommand $exePath @($App.version_command) $App.version_regex
         if ($v) { return @{ version = $v; source = "version command" } }
         throw "Configured version command did not return a version. Check VersionExe, VersionCommand and VersionRegex."
@@ -955,40 +943,16 @@ function _GetInstalledVersionPortable($AppName, $App) {
         $v = _GetVersionFromFileMetadata $exePath
         if ($v) { return @{ version = $v; source = "file metadata" } }
     }
-    if ($state -and $state.version) {
-        # Changed and unreadable: we cannot prove what is installed, and
-        # overwriting a possibly newer build would be a downgrade.
+
+    if ($installer) {
+        $v = _GetVersionFromRegistry $App $AppName $Scan
+        if ($v) { return @{ version = $v; source = "registry" } }
+        $v = _GetVersionFromWinget $App $AppName
+        if ($v) { return @{ version = $v; source = "winget" } }
+    } elseif ($state.version) {
+        # An unrecognized replacement could be newer. Require confirmation before overwriting.
         return @{ version = $null; source = "modified" }
     }
-    if ($App.current_version) { return @{ version = $App.current_version; source = "recorded (unverified)" } }
-    return @{ version = $null; source = "unknown" }
-}
-
-function _GetInstalledVersion($AppName, $App, $Scan) {
-    if ($App.install_type -ne 'installer') { return _GetInstalledVersionPortable $AppName $App }
-    # Try progressively less-direct sources; "recorded" only trusts the config.
-    $exePath = _FindInstalledExe $App $AppName
-    if ($App.version_exe -and -not $exePath) { throw "Configured version executable not found: $($App.version_exe)" }
-
-    if ($App.version_command) {
-        $v = _GetVersionFromCommand $exePath @($App.version_command) $App.version_regex
-        if ($v) { return @{ version = $v; source = "version command" } }
-        throw "Configured version command did not return a version. Check VersionExe, VersionCommand and VersionRegex."
-    }
-
-    if ($exePath) {
-        # Metadata does not launch a GUI or installer. Run commands only when
-        # explicitly configured, since unknown executables can ignore flags.
-        $v = _GetVersionFromFileMetadata $exePath
-        if ($v) { return @{ version = $v; source = "file metadata" } }
-    }
-
-    $v = _GetVersionFromRegistry $App $AppName $Scan
-    if ($v) { return @{ version = $v; source = "registry" } }
-
-    $v = _GetVersionFromWinget $App $AppName
-    if ($v) { return @{ version = $v; source = "winget" } }
-
     if ($App.current_version) { return @{ version = $App.current_version; source = "recorded (unverified)" } }
 
     return @{ version = $null; source = "unknown" }
@@ -1047,64 +1011,16 @@ function _SelectAssetFromList($Candidates, $RecommendedName, [string]$Prompt = '
 }
 
 function _SelectAsset($Assets, $GlobPattern, [switch]$Interactive, [string]$InstallType = 'installer', [string]$PreviousName = '') {
-    if (-not $Assets -or @($Assets).Count -eq 0) { return $null }
-
-    if ($Interactive) {
-        # Interactive pickers only offer payload types we can install;
-        # automatic matching below reuses the already-stored pattern.
-        $installers = @($Assets | Where-Object { _TestIsInstallableAsset $_.name $InstallType })
-        if ($InstallType -eq 'archive') {
-            $installers = @($installers | Where-Object { -not (_TestIsSourceAsset $_.name) })
-        }
-        if ($installers.Count -eq 0) { return $null }
-
-        $candidates = $installers
-        if ($GlobPattern) {
-            $matched = @($candidates | Where-Object { $_.name -like $GlobPattern })
-            if ($matched) { $candidates = $matched }
-        }
-
-        $arch   = _GetNativeArch
-        $scored = @($candidates |
-            ForEach-Object { [PSCustomObject]@{ asset = $_; score = _GetArchScore $_.name $arch } } |
-            Sort-Object @{Expression = "score"; Descending = $true }, @{Expression = { $_.asset.name }; Descending = $false })
-        $topScore = $scored[0].score
-        $final    = @($scored | Where-Object { $_.score -eq $topScore } | ForEach-Object { $_.asset })
-
-        # Assets built for another architecture cannot be used here - they are
-        # noise in the list. Everything else stays selectable, because the
-        # arch scoring is just a guess and can be wrong.
-        $showable = @($scored | Where-Object { $_.score -gt 0 } | ForEach-Object { $_.asset })
-        if (-not $showable.Count) { $showable = $installers }
-        # Several files look alike - the one that is the previous file with a
-        # new version is the one that is wanted.
-        $sameFile = @(_NarrowToSameFile $showable $PreviousName)
-        $identified = ($sameFile.Count -eq 1 -and $showable.Count -gt 1)
-        $showable = $sameFile
-
-        if ($showable.Count -gt 1 -or ($GlobPattern -and -not $matched -and -not $identified)) {
-            $recommendedName = if ($final.Count -gt 0) { $final[0].name } else { $null }
-            return _SelectAssetFromList $showable $recommendedName $InstallType
-        }
-        return $showable[0]
-    }
-
-    # A check must not silently select an unrelated asset on a pattern miss.
-    $candidates = @($Assets | Where-Object { _TestIsInstallableAsset $_.name $InstallType })
-    if ($InstallType -eq 'archive') {
-        # Source archives and checksum files are never the payload.
-        $candidates = @($candidates | Where-Object { -not (_TestIsSourceAsset $_.name) })
-    }
-    if (-not $candidates.Count) { return $null }
+    $installers = @($Assets | Where-Object { _TestIsInstallableAsset $_.name $InstallType })
+    if (!$installers.Count) { return $null }
+    $candidates = $installers
     if ($GlobPattern) {
-        $matched = @($candidates | Where-Object { $_.name -like $GlobPattern })
+        $matched = @($installers | Where-Object { $_.name -like $GlobPattern })
         if ($matched) { $candidates = $matched }
-        else {
-            # The pattern is stale - the file that is the previous file with a
-            # new version still counts.
-            $sameFile = @(_NarrowToSameFile $candidates $PreviousName)
-            if ($sameFile.Count -ne 1 -or $candidates.Count -lt 2) { return $null }
-            $candidates = $sameFile
+        elseif (!$Interactive) {
+            # A stale pattern can only be rescued by a unique previous filename match.
+            $candidates = @(_NarrowToSameFile $installers $PreviousName)
+            if ($candidates.Count -ne 1 -or $installers.Count -lt 2) { return $null }
         }
     }
 
@@ -1113,11 +1029,23 @@ function _SelectAsset($Assets, $GlobPattern, [switch]$Interactive, [string]$Inst
         ForEach-Object { [PSCustomObject]@{ asset = $_; score = _GetArchScore $_.name $arch } } |
         Sort-Object @{Expression = "score"; Descending = $true }, @{Expression = { $_.asset.name }; Descending = $false })
     $topScore = $scored[0].score
-    if ($topScore -eq 0) { return $null }
-    $final = @($scored | Where-Object { $_.score -eq $topScore } | ForEach-Object { $_.asset })
-    $final = @(_NarrowToSameFile $final $PreviousName)
-    if ($final.Count -eq 1) { return $final[0] }
-    return $null
+    if (!$Interactive) {
+        if (!$topScore) { return $null }
+        $best = @($scored | Where-Object score -eq $topScore | ForEach-Object asset)
+        $best = @(_NarrowToSameFile $best $PreviousName)
+        if ($best.Count -eq 1) { return $best[0] }
+        return $null
+    }
+
+    # Architecture scoring is a hint. Let the user resolve ambiguous choices.
+    $showable = @($scored | Where-Object score -gt 0 | ForEach-Object asset)
+    if (!$showable.Count) { $showable = $installers }
+    $choices = @(_NarrowToSameFile $showable $PreviousName)
+    $patternMiss = $GlobPattern -and !$matched -and $showable.Count -eq 1
+    if ($choices.Count -gt 1 -or $patternMiss) {
+        return _SelectAssetFromList $choices $scored[0].asset.name $InstallType
+    }
+    return $choices[0]
 }
 
 function _TestAssetFile($Path, $Asset) {
@@ -1963,28 +1891,27 @@ function _ResolveInstallType($AppName, $App, $Release, $CurrentType, $Config) {
     return $kind
 }
 
+function _SelectTrackedAsset($AppName, $App, $Release, $Config) {
+    $type = $App.install_type
+    $available = @($Release.assets | Where-Object { _TestIsInstallableAsset $_.name $type })
+    if (!$available.Count) {
+        $type = _ResolveInstallType $AppName $App $Release $type $Config
+        if (!$type) { return $null }
+    } elseif ($App.current_asset) {
+        $exact = $available | Where-Object name -eq $App.current_asset | Select-Object -First 1
+        if ($exact) { return $exact }
+    }
+    _SelectAsset $Release.assets (_GetEffectivePattern $App) -Interactive -InstallType $type -PreviousName $App.current_asset
+}
+
 function _InstallTrackedApp($AppName, $App, $ProxyUrl, $Config) {
     # Installs the tracked release of an app that is not on the machine.
     # Returns $true when the payload is in place.
     try {
         $release = _GetTrackedRelease $AppName $App $ProxyUrl -Force:$Force
         $latestVersion = _ExtractConfiguredVersion $release.tag_name $App.release_version_regex
+        $assetObj = _SelectTrackedAsset $AppName $App $release $Config
         $type = $App.install_type
-        if (@($release.assets | Where-Object { _TestIsInstallableAsset $_.name $type }).Count -eq 0) {
-            $newType = _ResolveInstallType $AppName $App $release $type $Config
-            if (-not $newType) {
-                Write-Host ("$AppName`: no suitable payload found on $($release.tag_name)") -ForegroundColor Yellow
-                return $false
-            }
-            $type = $newType
-        }
-        $assetObj = $null
-        if ($App.current_asset) {
-            $assetObj = @($release.assets | Where-Object { $_.name -eq $App.current_asset -and (_TestIsInstallableAsset $_.name $type) }) | Select-Object -First 1
-        }
-        if (-not $assetObj) {
-            $assetObj = _SelectAsset $release.assets (_GetEffectivePattern $App) -Interactive -InstallType $type -PreviousName $App.current_asset
-        }
         if (-not $assetObj) {
             Write-Host ("$AppName`: no suitable $type payload found on $($release.tag_name)") -ForegroundColor Yellow
             return $false
@@ -2413,15 +2340,13 @@ function _CheckOne($appName, $app, $ProxyUrl, [switch]$Force, [switch]$Quiet, $S
                 $configChanged = $true
             }
         }
-        $asset = _SelectAsset $release.assets (_GetEffectivePattern $app) -InstallType $app.install_type -PreviousName $app.current_asset
-        # The update flow prints its own full summary after the scan - the
-        # inline discovery lines would only repeat it.
+        # The update flow prints its own summary after the scan.
         if ($hasUpdate -and -not $Quiet) {
             Write-Host "-> $appName " -ForegroundColor Yellow -NoNewline
             Write-Host "[$current -> $latestVersion]" -ForegroundColor White
         }
         return [PSCustomObject]@{
-            release = $release; asset = $asset; hasUpdate = $hasUpdate
+            release = $release; latest = $latestVersion; hasUpdate = $hasUpdate
             configChanged = [bool]$configChanged; verified = $verified
             modified = $modified; detected = $detected
         }
@@ -2483,15 +2408,20 @@ function _NewScan($Targets, $ProxyUrl, [switch]$Force) {
     return $scan
 }
 
+function _TrackedTargets($Config, [switch]$Updating) {
+    $entries = @($Config.apps.PSObject.Properties)
+    if (!$entries.Count) { Write-Host "Nothing tracked." -ForegroundColor Yellow; return }
+    if (!$Target) { return $entries }
+    $entry = _GetAppEntry $Config $Target
+    if ($entry) { return $entry }
+    if ($Updating) { $script:updateFailed = $true }
+    Write-Host "'$Target' is not tracked." -ForegroundColor Yellow
+}
+
 function _Check {
     $config = _GetConfig
-    $entries = $config.apps.PSObject.Properties
-    if (-not $entries -or $entries.Count -eq 0) { Write-Host "Nothing tracked." -ForegroundColor Yellow; return }
-
-    if ($Target -and -not (_GetAppEntry $config $Target)) {
-        Write-Host "'$Target' is not tracked." -ForegroundColor Yellow; return
-    }
-    $targets = if ($Target) { $entries | Where-Object { $_.Name -eq $Target } } else { $entries }
+    $targets = @(_TrackedTargets $config)
+    if (!$targets.Count) { return }
 
     $proxyUrl = _ResolveProxy
     $updateCount = 0
@@ -2533,14 +2463,8 @@ function _Check {
 function _Update {
     $script:updateFailed = $false
     $config = _GetConfig
-    $entries = $config.apps.PSObject.Properties
-    if (-not $entries -or $entries.Count -eq 0) { Write-Host "Nothing tracked." -ForegroundColor Yellow; return }
-
-    if ($Target -and -not (_GetAppEntry $config $Target)) {
-        $script:updateFailed = $true
-        Write-Host "'$Target' is not tracked." -ForegroundColor Yellow; return
-    }
-    $targets = if ($Target) { $entries | Where-Object { $_.Name -eq $Target } } else { $entries }
+    $targets = @(_TrackedTargets $config -Updating)
+    if (!$targets.Count) { return }
 
     $proxyUrl = _ResolveProxy
     $updatable = [System.Collections.Generic.List[PSCustomObject]]::new()
@@ -2559,13 +2483,11 @@ function _Update {
         }
         if ($result.configChanged) { _SaveConfig $config }
         if (-not $result.verified -and -not $result.modified) { $unverifiedOtherCount++ }
-        $release = $result.release
-        $latestVersion = _ExtractConfiguredVersion $release.tag_name $app.release_version_regex
         $item = [PSCustomObject]@{
             appName = $appName
             app     = $app
-            release = $release
-            latest  = $latestVersion
+            release = $result.release
+            latest  = $result.latest
         }
         $forced = $false
         if ($result.modified) {
@@ -2650,28 +2572,8 @@ function _Update {
         $app = $item.app
         $release = $item.release
         $latestVersion = $item.latest
+        $asset = _SelectTrackedAsset $appName $app $release $config
         $type = $app.install_type
-
-        # The release can ship another kind of payload than the one that was
-        # installed last time. Switch to what it ships and remember it.
-        if (@($release.assets | Where-Object { _TestIsInstallableAsset $_.name $type }).Count -eq 0) {
-            $newType = _ResolveInstallType $appName $app $release $type $config
-            if (-not $newType) {
-                # No usable payload in this release - don't bump the
-                # recorded version; it'll come up again once one lands.
-                Write-Host "$appName $latestVersion has no $type payload - skipped" -ForegroundColor Yellow
-                continue
-            }
-            $type = $newType
-        }
-
-        $asset = $null
-        if ($app.current_asset) {
-            $asset = @($release.assets | Where-Object { $_.name -eq $app.current_asset -and (_TestIsInstallableAsset $_.name $type) }) | Select-Object -First 1
-        }
-        if (-not $asset) {
-            $asset = _SelectAsset $release.assets (_GetEffectivePattern $app) -Interactive -InstallType $type -PreviousName $app.current_asset
-        }
         if (-not $asset) {
             Write-Host "$appName $latestVersion has no $type payload - skipped" -ForegroundColor Yellow
             continue
@@ -2687,17 +2589,8 @@ function _Update {
 
 function _Install {
     $config = _GetConfig
-    $entries = $config.apps.PSObject.Properties
-    if (-not $entries -or $entries.Count -eq 0) {
-        Write-Host "Nothing tracked." -ForegroundColor Yellow
-        return
-    }
-
-    if ($Target -and -not (_GetAppEntry $config $Target)) {
-        Write-Host "'$Target' is not tracked." -ForegroundColor Yellow
-        return
-    }
-    $targets = if ($Target) { $entries | Where-Object { $_.Name -eq $Target } } else { $entries }
+    $targets = @(_TrackedTargets $config)
+    if (!$targets.Count) { return }
 
     $proxyUrl = _ResolveProxy
     $notInstalled = [System.Collections.Generic.List[PSCustomObject]]::new()

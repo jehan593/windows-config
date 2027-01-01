@@ -748,60 +748,52 @@ function upp
 # 8. UPDATES & MAINTENANCE
 # ==============================================================================
 
-function _ShowGitUpdateStatus
-{
-    param(
-        [string]$RepoPath,
-        [string]$Label,
-        [string]$Hint,
-        [switch]$AsObject
-    )
+# Keep the result order stable even when fetches finish out of order.
+function _CheckRepoUpdates($Repos) {
+    $Repos | ForEach-Object -Parallel {
+        $repo = $_
+        $label = $repo.Name
+        $result = [pscustomobject]@{ Index=$repo.Index; Color='Green'; Message='Up to date' }
+        if (!(Test-Path -LiteralPath (Join-Path $repo.Path '.git'))) {
+            $result.Color = 'Yellow'
+            $result.Message = "$label not found"
+            return $result
+        }
+        git -C $repo.Path fetch --quiet 2>$null
+        if ($LASTEXITCODE) {
+            $result.Color = 'Red'
+            $result.Message = "$label fetch failed"
+            return $result
+        }
+        $behind = git -C $repo.Path rev-list --count 'HEAD..@{u}' 2>$null
+        if ($LASTEXITCODE) {
+            $result.Color = 'Red'
+            $result.Message = "$label has no upstream branch"
+        } elseif ([int]$behind -gt 0) {
+            $result.Color = 'Yellow'
+            $hint = if ($repo.Hint) { $repo.Hint } else { 'uprep' }
+            $result.Message = "$label $behind commit(s) behind, run '$hint'"
+        }
+        $result
+    } | Sort-Object Index
+}
 
-    if (-not (Test-Path (Join-Path $RepoPath ".git")))
-    {
-        if ($AsObject) { return [pscustomobject]@{ Status = "missing"; Label = $Label; Message = "$Label not found" } }
-        Write-Host "$Label not found" -ForegroundColor Yellow; return
-    }
-
-    git -C $RepoPath fetch --quiet 2>$null
-    if ($LASTEXITCODE -ne 0)
-    {
-        if ($AsObject) { return [pscustomobject]@{ Status = "error"; Label = $Label; Message = "$Label fetch failed" } }
-        Write-Host "$Label fetch failed" -ForegroundColor Red; return
-    }
-
-    $behind = git -C $RepoPath rev-list --count 'HEAD..@{u}' 2>$null
-    if ($LASTEXITCODE -ne 0)
-    {
-        if ($AsObject) { return [pscustomobject]@{ Status = "error"; Label = $Label; Message = "$Label has no upstream branch" } }
-        Write-Host "$Label has no upstream branch" -ForegroundColor Yellow; return
-    }
-
-    if ([int]$behind -gt 0)
-    {
-        $msg = "$Label $behind commit(s) behind"
-        if ($Hint) { $msg += ", run '$Hint'" }
-        if ($AsObject) { return [pscustomobject]@{ Status = "update"; Label = $Label; Message = $msg } }
-        Write-Host $msg -ForegroundColor Yellow
-    }
-    else
-    {
-        if ($AsObject) { return [pscustomobject]@{ Status = "ok"; Label = $Label; Message = "$Label up to date" } }
-        Write-Host "$Label up to date" -ForegroundColor Green
-    }
+# Failed background work falls back to the caller's inline path. Preserve an
+# empty list from a successful check so it doesn't trigger a second scan.
+function _ReceiveSection($Job, [switch]$All) {
+    if (!$Job) { return }
+    try {
+        $items = @(Receive-Job $Job -Wait -ErrorAction Stop)
+        if ($Job.State -ne 'Completed') { return }
+        if ($All) { return ,$items }
+        return $items[0]
+    } catch { return $null }
+    finally { Remove-Job $Job -Force -ErrorAction SilentlyContinue }
 }
 
 function _ShowWinGetUpdates($wingetJob)
 {
-    $packages = $null
-    if ($wingetJob)
-    {
-        try {
-            $packages = @(Receive-Job $wingetJob -Wait -ErrorAction Stop)
-            if ($wingetJob.State -ne 'Completed') { $packages = $null }
-        } catch { $packages = $null }
-        Remove-Job $wingetJob -Force -ErrorAction SilentlyContinue
-    }
+    $packages = _ReceiveSection $wingetJob -All
     if ($null -eq $packages) { $packages = @(_WingetUpgradePackages) }
     if ($packages.Count -gt 0) {
         foreach ($p in $packages) {
@@ -887,12 +879,7 @@ function upnv
 
 function cup
 {
-    # The slow independent checks below fan out first: Start-ThreadJob adds
-    # extra runspaces in-process, which also means a job calling Write-Host
-    # would print through this very console - so every job is compute-only
-    # and silent, and colors are applied when its result is received. The
-    # sections keep printing in the usual order; each waits only on its own
-    # job. Without ThreadJob (or on a job failure) the check runs inline.
+    # Run independent checks concurrently and print each result under its own heading.
     $wingetJob = $foxJob = $fontJob = $windowsJob = $officeJob = $null
     if (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue)
     {
@@ -937,11 +924,8 @@ function cup
         { Write-Host "No Firefox profiles found" -ForegroundColor Red }
         else
         {
-            $fox = $null
-            if ($foxJob)
-            {
-                try { $fox = Receive-Job $foxJob -Wait -ErrorAction Stop } catch { $fox = $null }
-            }
+            $fox = _ReceiveSection $foxJob
+            $foxJob = $null
             if (-not $fox) { $fox = _GetBetterfoxUserJs }
             $newHash = $fox.Hash
             if ($fox.Offline) { Write-Host "Betterfox unavailable. Comparing against cached settings." -ForegroundColor Yellow }
@@ -970,12 +954,7 @@ function cup
     Write-Host "`n>Martian Mono Nerd Font" -ForegroundColor Blue
     try
     {
-        $r = $null
-        if ($fontJob)
-        {
-            try { $r = @(Receive-Job $fontJob -Wait -ErrorAction Stop) | Select-Object -First 1 } catch { $r = $null }
-            Remove-Job $fontJob -Force -ErrorAction SilentlyContinue
-        }
+        $r = _ReceiveSection $fontJob
         if (-not ($r -and $r.PSObject.Properties['Success'])) { $r = Install-MartianMonoFont -CheckOnly }
         if     ($r.UpToDate) { Write-Host "Up to date" -ForegroundColor Green }
         elseif ($r.Success)  { Write-Host "Update available, run 'upfont'" -ForegroundColor Yellow }
@@ -995,49 +974,16 @@ function cup
         Write-Host "Git is required to check repository and Windows Config updates." -ForegroundColor Red
         return
     }
-    # Repos are independent, so the fetches run in parallel, then results are
-    # re-sorted into repo-list order so the report prints exactly as the serial
-    # loop did. ForEach-Object -Parallel cannot take a function as a $using:
-    # variable, so this inlines _ShowGitUpdateStatus's -AsObject branch - keep
-    # the two in sync.
-    $repos    = @(Get-RepoList | ForEach-Object { Get-RepoEntry $_ })
-    $orderIds = @{}
-    for ($i = 0; $i -lt $repos.Count; $i++) { $orderIds[$repos[$i].Name] = $i }
-    $repoResults = $repos | ForEach-Object -Parallel {
-        $repoPath = $_.Path
-        $label    = $_.Name
-
-        if (-not (Test-Path (Join-Path $repoPath ".git")))
-        { [pscustomobject]@{ Status = "missing"; Label = $label; Message = "$label not found" }; return }
-
-        git -C $repoPath fetch --quiet 2>$null
-        if ($LASTEXITCODE -ne 0)
-        { [pscustomobject]@{ Status = "error"; Label = $label; Message = "$label fetch failed" }; return }
-
-        $behind = git -C $repoPath rev-list --count 'HEAD..@{u}' 2>$null
-        if ($LASTEXITCODE -ne 0)
-        { [pscustomobject]@{ Status = "error"; Label = $label; Message = "$label has no upstream branch" }; return }
-
-        if ([int]$behind -gt 0)
-        { [pscustomobject]@{ Status = "update"; Label = $label; Message = "$label $behind commit(s) behind, run 'uprep'" } }
-        else
-        { [pscustomobject]@{ Status = "ok"; Label = $label; Message = "$label up to date" } }
-    } | Sort-Object { $orderIds[$_.Label] }
-    $repoUpdates = @($repoResults | Where-Object { $_.Status -eq "update" })
-    $repoErrors  = @($repoResults | Where-Object { $_.Status -ne "update" -and $_.Status -ne "ok" })
-    if ($repoUpdates.Count -gt 0 -or $repoErrors.Count -gt 0) {
-        $repoResults | Where-Object { $_.Status -ne "ok" } | ForEach-Object {
-            $color = if ($_.Status -eq "update") { "Yellow" } else { if ($_.Status -eq "missing") { "Yellow" } else { "Red" } }
-            Write-Host $_.Message -ForegroundColor $color
-        }
-    } else {
-        Write-Host "Up to date" -ForegroundColor Green
-    }
+    $repos = @(Get-RepoList)
+    $config = [pscustomobject]@{ Index=$repos.Count; Path=$ConfigPath; Name='windows-config'; Hint='upc' }
+    $results = @(_CheckRepoUpdates ($repos + $config))
+    $changes = @($results | Where-Object { $_.Index -ne $config.Index -and $_.Color -ne 'Green' })
+    if (!$changes.Count) { Write-Host "Up to date" -ForegroundColor Green }
+    foreach ($change in $changes) { Write-Host $change.Message -ForegroundColor $change.Color }
 
     Write-Host "`n>Windows Config" -ForegroundColor Blue
-    $r = _ShowGitUpdateStatus -RepoPath $ConfigPath -Label "windows-config" -Hint "upc" -AsObject
-    if ($r.Status -eq "ok") { Write-Host "Up to date" -ForegroundColor Green }
-    else                    { Write-Host $r.Message -ForegroundColor $(if ($r.Status -eq "missing") { "Yellow" } else { "Red" }) }
+    $status = $results[-1]
+    Write-Host $status.Message -ForegroundColor $status.Color
 }
 
 function upall
@@ -1068,13 +1014,7 @@ function upall
     Write-Host ""
     _RunUpdateSection 'WinGet' { upp -all }
 
-    # The remaining independent steps overlap with Store and font updates.
-    # Each job dot-sources this profile (runspaces share no state) and runs
-    # the step's silent compute half; when its section is reached the caller
-    # prints the result with full colors, in the usual order. upfont stays
-    # inline: its gsudo elevation prompt needs the real console. A job that
-    # could not run or failed falls back to the inline call, which computes
-    # and prints itself.
+    # Keep upfont in the foreground for its elevation prompt.
     $upfJob = $uprepJob = $upcJob = $null
     if (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue)
     {
@@ -1082,21 +1022,6 @@ function upall
         $upfJob   = try { Start-ThreadJob { . "$using:profPath" -ErrorAction SilentlyContinue; _UpfCompute } } catch { $null }
         $uprepJob = try { Start-ThreadJob { . "$using:profPath" -ErrorAction SilentlyContinue; _UrepCompute } } catch { $null }
         $upcJob   = try { Start-ThreadJob { . "$using:profPath" -ErrorAction SilentlyContinue; _UpcCompute } } catch { $null }
-    }
-
-    function _ReceiveSection($Job, [switch]$All)
-    {
-        # Waits for the job so a slow step is never double-run; a failed or
-        # missing job yields $null and the caller falls back inline. -All keeps
-        # every object a list-returning step emits, not just the first.
-        if (-not $Job) { return $null }
-        $r = $null
-        try {
-            $items = @(Receive-Job $Job -Wait -ErrorAction Stop)
-            $r = if ($All) { ,$items } else { $items | Select-Object -First 1 }
-        } catch { $r = $null }
-        Remove-Job $Job -Force -ErrorAction SilentlyContinue
-        return $r
     }
 
     _RunUpdateSection 'Betterfox' { upf -Precomputed (_ReceiveSection $upfJob) }
@@ -1232,30 +1157,21 @@ function upc
 function _UrepCompute
 {
     _RequireApplication git
-    $repos    = @(Get-RepoList | ForEach-Object { Get-RepoEntry $_ })
-    $orderIds = @{}
-    for ($i = 0; $i -lt $repos.Count; $i++) { $orderIds[$repos[$i].Name] = $i }
-
-    @($repos | ForEach-Object -Parallel {
-        $repoPath = $_.Path
-        $label    = $_.Name
-        $display  = $_.DisplayPath
-
-        if (-not (Test-Path $repoPath)) {
-            [pscustomobject]@{ Kind = "missing"; Name = $label; Display = $display; Output = @() }; return
+    Get-RepoList | ForEach-Object -Parallel {
+        $repo = $_
+        $result = [pscustomobject]@{
+            Index = $repo.Index; Name = $repo.Name; Display = $repo.DisplayPath
+            Kind = 'missing'; Output = @()
         }
-
-        $output = @(git -C $repoPath pull --rebase --autostash 2>&1)
-        if ($LASTEXITCODE -ne 0) {
-            [pscustomobject]@{ Kind = "failed"; Name = $label; Display = $display; Output = $output }; return
+        # Git would otherwise walk up and pull an enclosing repository.
+        if (Test-Path -LiteralPath (Join-Path $repo.Path '.git')) {
+            $result.Output = @(git -C $repo.Path pull --rebase --autostash 2>&1)
+            $result.Kind = if ($LASTEXITCODE) { 'failed' }
+                           elseif ($result.Output -match 'Already up to date') { 'current' }
+                           else { 'updated' }
         }
-
-        if ($output -match "Already up to date") {
-            [pscustomobject]@{ Kind = "current"; Name = $label; Display = $display; Output = @() }; return
-        }
-
-        [pscustomobject]@{ Kind = "updated"; Name = $label; Display = $display; Output = $output }
-    } | Sort-Object { $orderIds[$_.Name] })
+        $result
+    } | Sort-Object Index
 }
 
 function uprep
@@ -1263,7 +1179,7 @@ function uprep
     param([array]$Precomputed)
 
     Write-Host "`n>Repo Updates" -ForegroundColor Blue
-    $repoResults = if ($Precomputed) { @($Precomputed) } else { _UrepCompute }
+    $repoResults = if ($null -eq $Precomputed) { _UrepCompute } else { $Precomputed }
 
     $anyUpdated = $false
     $failed = $false

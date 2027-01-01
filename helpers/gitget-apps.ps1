@@ -1,9 +1,6 @@
 # ==============================================================================
-# GITGET-MANAGED APPS — portable tools installed/updated/purged by gitget.
+# GITGET-MANAGED APPS
 # Format: name|repo|kind|asset glob|optional EXE arguments
-#
-# A tool listed here must NOT also be in the winget list - two owners means
-# two copies, and whichever one gets uninstalled leaves a broken link behind.
 # ==============================================================================
 function Get-GitgetApps
 {

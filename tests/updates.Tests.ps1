@@ -306,6 +306,16 @@ foreach ($file in 'windows-update','nvidia-update','system-updates') {
     Assert ((_ShowSystemUpdate Windows $job 6>&1 | Out-String) -match 'Windows Update\s+Scan result') 'Available check hidden'
     $job.State = 'Failed'
     AssertThrows { _ShowSystemUpdate Office $job } 'Failed check treated as absent'
+    Assert ($null -eq (_ReceiveSection $job -All)) 'Failed job returned a usable list'
+    $job.State = 'Completed'
+    $response = @()
+    $emptyList = _ReceiveSection $job -All
+    Assert ($emptyList -is [array] -and !$emptyList.Count) 'Empty job would trigger another scan'
+    $response = @(@{ Kind='current' }, @{ Kind='updated'; Name='second' })
+    function _UrepCompute { throw 'Repeated a completed pull' }
+    uprep -Precomputed $emptyList 6>$null
+    $report = uprep -Precomputed (_ReceiveSection $job -All) 6>&1 | Out-String
+    Assert ($report -match 'second' -and $report -notmatch 'Up to date') 'Background pull lost results after the first repo'
 
     # Exercise cup's job and inline error paths without checking real updates.
     $shellPresent = $true

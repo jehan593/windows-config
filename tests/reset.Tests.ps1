@@ -131,8 +131,7 @@ function Restore-TerminalFile($Path,[switch]$Settings) {
     if ($fail -and $Settings) { throw 'terminal failure' }
     'Skipped'
 }
-function Get-RepoList { 'sample' }
-function Get-RepoEntry { @{} }
+function Get-RepoList { @{ Name='sample' } }
 function Remove-SetupRepo { if ($fail) { throw 'repo failure' } }
 function Remove-TunnelManager($Manager) {
     if ($fail) { return $false }

@@ -181,65 +181,27 @@ function _WriteAt
     [Console]::Write($Text)
 }
 
-function _DrawStatic
-{
-    param([int]$W, [string]$Label, [int]$StartRow, [int]$HintRow)
-
-    [Console]::Write("`e[2J")
-
-    $dimColor = $script:Nord.dim
-    $reset    = "`e[0m"
-
-    $labelLine = "Timer: $Label"
-    $lPad      = [math]::Max(0, [math]::Floor(($W - $labelLine.Length) / 2))
-    $lTail     = [math]::Max(0, $W - $lPad - $labelLine.Length)
-    _WriteAt 0 ($StartRow - 2) (" " * $lPad + "$dimColor$labelLine$reset" + " " * $lTail)
-
-    $hint  = "Space/p to pause  .  Ctrl+C to cancel"
-    $hPad  = [math]::Max(0, [math]::Floor(($W - $hint.Length) / 2))
-    $hTail = [math]::Max(0, $W - $hPad - $hint.Length)
-    _WriteAt 0 $HintRow (" " * $hPad + "$dimColor$hint$reset" + " " * $hTail)
+function _WriteCentered($Width, $Row, $Text, $Color) {
+    $left = [math]::Max(0, [math]::Floor(($Width - $Text.Length) / 2))
+    $right = [math]::Max(0, $Width - $left - $Text.Length)
+    _WriteAt 0 $Row (" " * $left + "$Color$Text`e[0m" + " " * $right)
 }
 
-function _DrawDynamic
-{
-    param([int]$Remaining, [int]$Total, [int]$W, [int]$StartRow, [int]$BarRow, [int]$PctRow, [bool]$Paused)
+function _DrawTimer($Remaining, $Total, $Width, $Row, $Paused) {
+    $color = if ($Paused) { $script:Nord.yellow }
+             elseif ($Remaining -le 10) { $script:Nord.red }
+             elseif ($Remaining -le 60) { $script:Nord.orange }
+             else { $script:Nord.green }
+    $barColor = if (!$Paused -and $Remaining -gt 60) { $script:Nord.blue } else { $color }
 
-    $pct      = if ($Total -gt 0) { [math]::Round(($Total - $Remaining) / $Total * 100) } else { 100 }
-    $timeStr  = _FormatDuration $Remaining
-    $barWidth = [math]::Max(20, $W - 8)
-    $bar      = _ProgressBar $Remaining $Total $barWidth
-
-    $timeColor = if ($Paused)               { $script:Nord.yellow }
-                 elseif ($Remaining -le 10) { $script:Nord.red }
-                 elseif ($Remaining -le 60) { $script:Nord.orange }
-                 else                       { $script:Nord.green }
-    $barColor  = if ($Paused)               { $script:Nord.yellow }
-                 elseif ($Remaining -le 10) { $script:Nord.red }
-                 elseif ($Remaining -le 60) { $script:Nord.orange }
-                 else                       { $script:Nord.blue }
-    $dimColor  = $script:Nord.dim
-    $reset     = "`e[0m"
-
-    $rows      = _BigTextRows $timeStr
-    $rowWidth = $rows[0].Length
-    $tPad      = [math]::Max(0, [math]::Floor(($W - $rowWidth) / 2))
-
-    for ($r = 0; $r -lt 5; $r++)
-    {
-        $tail = [math]::Max(0, $W - $tPad - $rows[$r].Length)
-        _WriteAt 0 ($StartRow + $r) (" " * $tPad + "$timeColor$($rows[$r])$reset" + " " * $tail)
+    foreach ($line in _BigTextRows (_FormatDuration $Remaining)) {
+        _WriteCentered $Width $Row $line $color
+        $Row++
     }
-
-    $barLine = "  $bar  "
-    $bPad    = [math]::Max(0, [math]::Floor(($W - $barLine.Length) / 2))
-    $bTail   = [math]::Max(0, $W - $bPad - $barLine.Length)
-    _WriteAt 0 $BarRow (" " * $bPad + "$barColor$barLine$reset" + " " * $bTail)
-
-    $pctStr = if ($Paused) { "Paused" } else { "$pct%" }
-    $pPad   = [math]::Max(0, [math]::Floor(($W - $pctStr.Length) / 2))
-    $pTail  = [math]::Max(0, $W - $pPad - $pctStr.Length)
-    _WriteAt 0 $PctRow (" " * $pPad + "$dimColor$pctStr$reset" + " " * $pTail)
+    $bar = _ProgressBar $Remaining $Total ([math]::Max(20, $Width - 8))
+    _WriteCentered $Width ($Row + 2) "  $bar  " $barColor
+    $label = if ($Paused) { 'Paused' } else { "$([math]::Round(($Total - $Remaining) / $Total * 100))%" }
+    _WriteCentered $Width ($Row + 4) $label $script:Nord.dim
 }
 
 # ==============================================================================
@@ -268,72 +230,41 @@ _EnableKeepAwake
 
 $remaining = $totalSecs
 $paused    = $false
-$lastW     = 0
-$lastH     = 0
-$startRow  = 0
-$barRow    = 0
-$pctRow    = 0
-$hintRow   = 0
+$lastSize = $null
+$ticks = 0
+$redraw = $true
 
-try
-{
-    while ($remaining -ge 0)
-    {
-        $w = $Host.UI.RawUI.WindowSize.Width
-        $h = $Host.UI.RawUI.WindowSize.Height
-
-        if ($w -ne $lastW -or $h -ne $lastH)
-        {
-            $mid      = [int][math]::Floor($h / 2) - 2
-            $startRow = $mid
-            $barRow   = $mid + 7
-            $pctRow   = $mid + 9
-            $hintRow  = $mid + 11
-
-            _DrawStatic $w $Duration $startRow $hintRow
-            $lastW = $w
-            $lastH = $h
+try {
+    while ($remaining -ge 0) {
+        $size = $Host.UI.RawUI.WindowSize
+        if ($size -ne $lastSize) {
+            $row = [int][math]::Floor($size.Height / 2) - 2
+            [Console]::Write("`e[2J")
+            _WriteCentered $size.Width ($row - 2) "Timer: $Duration" $script:Nord.dim
+            _WriteCentered $size.Width ($row + 11) "Space/p to pause  .  Ctrl+C to cancel" $script:Nord.dim
+            $lastSize = $size
+            $redraw = $true
         }
-
-        _DrawDynamic $remaining $totalSecs $w $startRow $barRow $pctRow $paused
-
-        if ($remaining -eq 0 -and -not $paused) { break }
-
-        $elapsed = 0
-        while ($elapsed -lt 10)
-        {
-            $curW = $Host.UI.RawUI.WindowSize.Width
-            $curH = $Host.UI.RawUI.WindowSize.Height
-            if ($curW -ne $lastW -or $curH -ne $lastH)
-            {
-                $w        = $curW
-                $mid      = [int][math]::Floor($curH / 2) - 2
-                $startRow = $mid
-                $barRow   = $mid + 7
-                $pctRow   = $mid + 9
-                $hintRow  = $mid + 11
-                _DrawStatic  $w $Duration $startRow $hintRow
-                _DrawDynamic $remaining $totalSecs $w $startRow $barRow $pctRow $paused
-                $lastW = $curW
-                $lastH = $curH
-            }
-
-            if ([Console]::KeyAvailable)
-            {
-                $key = [Console]::ReadKey($true)
-                if ($key.Key -eq [ConsoleKey]::Spacebar -or
-                    $key.KeyChar -eq 'p' -or $key.KeyChar -eq 'P')
-                {
-                    $paused = -not $paused
-                    _DrawDynamic $remaining $totalSecs $w $startRow $barRow $pctRow $paused
-                }
-            }
-            
-            Start-Sleep -Milliseconds 100
-            if (-not $paused) { $elapsed++ }
+        if ($redraw) {
+            _DrawTimer $remaining $totalSecs $size.Width $row $paused
+            $redraw = $false
         }
+        if (!$remaining) { break }
 
-        if (-not $paused) { $remaining-- }
+        if ([Console]::KeyAvailable) {
+            $key = [Console]::ReadKey($true)
+            if ($key.Key -in [ConsoleKey]::Spacebar, [ConsoleKey]::P) {
+                $paused = !$paused
+                $redraw = $true
+            }
+        }
+        Start-Sleep -Milliseconds 100
+        if (!$paused) { $ticks++ }
+        if ($ticks -eq 10) {
+            $ticks = 0
+            $remaining--
+            $redraw = $true
+        }
     }
 
     [Console]::Write("`e[2J")
@@ -341,13 +272,8 @@ try
     $h    = $Host.UI.RawUI.WindowSize.Height
     $mid  = [int][math]::Floor($h / 2)
 
-    $done = "Timer complete!"
-    $dPad = [math]::Max(0, [math]::Floor(($w - $done.Length) / 2))
-    _WriteAt $dPad ($mid - 1) ("$($script:Nord.green)$done`e[0m")
-
-    $sub  = _FormatDuration $totalSecs
-    $sPad = [math]::Max(0, [math]::Floor(($w - $sub.Length) / 2))
-    _WriteAt $sPad ($mid + 1) ("$($script:Nord.dim)$sub`e[0m")
+    _WriteCentered $w ($mid - 1) "Timer complete!" $script:Nord.green
+    _WriteCentered $w ($mid + 1) (_FormatDuration $totalSecs) $script:Nord.dim
 
     [Console]::Beep(880,  200); Start-Sleep -Milliseconds 100
     [Console]::Beep(880,  200); Start-Sleep -Milliseconds 100

@@ -317,58 +317,49 @@ function _Apply_ClearIconCache
         Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red
     }
 }
-function Set-FdmFirewall {
-    param([switch]$Restore)
-
-    $paths = @(
-        "$env:LOCALAPPDATA\Programs\Softdeluxe\Free Download Manager\fdm.exe"
-        "$env:ProgramFiles\Free Download Manager\fdm.exe"
-        "${env:ProgramFiles(x86)}\Free Download Manager\fdm.exe"
-        (Get-Process fdm -ErrorAction SilentlyContinue).Path
-    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique
-    if (!$Restore -and !$paths) { Write-Warning 'FDM not found. Start FDM and retry.'; return }
-
-    Set-LoopbackFirewall -App FDM -Programs $paths -Restore:$Restore
-}
-
-function Set-OvdFirewall {
-    param([switch]$Restore)
-
-    $paths = @(
-        "$env:LOCALAPPDATA\Open Video Downloader\open-video-downloader.exe"
-        "$env:ProgramFiles\Open Video Downloader\open-video-downloader.exe"
-        (Get-Process open-video-downloader -ErrorAction SilentlyContinue).Path
-    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique
-    if (!$Restore -and !$paths) { Write-Warning 'Open Video Downloader not found. Start it and retry.'; return }
-
-    # Include bundled tools even before the app downloads them on first launch.
-    $bin = "$env:APPDATA\com.jelleglebbeek.youtube-dl-gui\bin"
-    $helpers = foreach ($file in 'yt-dlp.exe','ffmpeg.exe','ffprobe.exe','deno.exe') {
-        Join-Path $bin $file
-    }
-    Set-LoopbackFirewall -App OVD -Programs (@($paths) + $helpers) -Restore:$Restore
-}
-
-function Set-BrowserFirewall {
-    param([ValidateSet('Firefox','MullvadBrowser')][string]$App, [switch]$Restore)
-
-    # Tor Browser also uses firefox.exe. Only target known browser install paths.
-    $paths = @(
-        if ($App -eq 'Firefox') {
+function Get-LoopbackPrograms($App) {
+    $paths = switch ($App) {
+        'FDM' {
+            "$env:LOCALAPPDATA\Programs\Softdeluxe\Free Download Manager\fdm.exe"
+            "$env:ProgramFiles\Free Download Manager\fdm.exe"
+            "${env:ProgramFiles(x86)}\Free Download Manager\fdm.exe"
+            (Get-Process fdm -ErrorAction SilentlyContinue).Path
+        }
+        'OVD' {
+            "$env:LOCALAPPDATA\Open Video Downloader\open-video-downloader.exe"
+            "$env:ProgramFiles\Open Video Downloader\open-video-downloader.exe"
+            (Get-Process open-video-downloader -ErrorAction SilentlyContinue).Path
+        }
+        # Tor Browser also uses firefox.exe. Only target known browser install paths.
+        'Firefox' {
             "$env:ProgramFiles\Mozilla Firefox\firefox.exe"
             "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe"
             "$env:LOCALAPPDATA\Mozilla Firefox\firefox.exe"
-        } else {
+        }
+        'MullvadBrowser' {
             "$env:LOCALAPPDATA\Mullvad\MullvadBrowser\Release\mullvadbrowser.exe"
             "$env:ProgramFiles\Mullvad\MullvadBrowser\Release\mullvadbrowser.exe"
         }
-    ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Sort-Object -Unique
-    if (!$Restore -and !$paths) { Write-Warning "$App not found in standard install locations."; return }
-    Set-LoopbackFirewall -App $App -Programs $paths -Restore:$Restore
+    }
+    $found = $paths | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique
+    if (!$found) {
+        if ($App -in 'FDM','OVD') { Write-Warning "$App not found. Start it and retry." }
+        else { Write-Warning "$App not found in standard install locations." }
+        return
+    }
+    $found
+    # OVD downloads these tools on first launch.
+    if ($App -eq 'OVD') {
+        foreach ($file in 'yt-dlp.exe','ffmpeg.exe','ffprobe.exe','deno.exe') {
+            Join-Path "$env:APPDATA\com.jelleglebbeek.youtube-dl-gui\bin" $file
+        }
+    }
 }
 
 function Set-LoopbackFirewall {
-    param([ValidateSet('FDM','OVD','Firefox','MullvadBrowser')][string]$App, [string[]]$Programs, [switch]$Restore)
+    param([ValidateSet('FDM','OVD','Firefox','MullvadBrowser')]$App, [switch]$Restore)
+    $programs = if (!$Restore) { Get-LoopbackPrograms $App }
+    if (!$Restore -and !$programs) { return }
 
     gsudo {
         param($app, $restoreRules, $programs)

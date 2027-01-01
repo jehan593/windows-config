@@ -24,6 +24,43 @@ $oldLocal = $env:LOCALAPPDATA
 $root = [IO.Directory]::CreateTempSubdirectory('cleanup-tests-').FullName
 try {
     $env:LOCALAPPDATA = $root
+    & {
+        # Load the CLI functions without dispatching commands or touching services.
+        foreach ($tool in 'wgm','wpm') {
+            $ast = [Management.Automation.Language.Parser]::ParseFile(
+                (Resolve-Path "$PSScriptRoot\..\tools\$tool.ps1"), [ref]$null, [ref]$null)
+            foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
+                . ([scriptblock]::Create($fn.Extent.Text))
+            }
+        }
+        $configsDir = $confDir = [IO.Directory]::CreateDirectory("$root\profiles").FullName
+        $source = "$root\sample.conf"
+        Set-Content -LiteralPath $source -Value 'original'
+        _WgAdd test $source 6>$null
+        Set-Content -LiteralPath $source -Value 'replacement'
+        _WgAdd test $source 6>$null
+        Assert ((Get-Content "$configsDir\test.conf") -eq 'original') 'WGM replaced an existing profile'
+        $folder = [IO.Directory]::CreateDirectory("$configsDir\busy.conf").FullName
+        Set-Content -LiteralPath "$folder\keep" -Value 'keep'
+        _WgAdd busy $source 6>$null
+        Assert ((Test-Path "$folder\keep") -and !(Test-Path "$folder\sample.conf")) 'WGM modified a conflicting folder'
+        function fzf { $input | Select-Object -First 1 }
+        Assert ((_PickConfig 'Remove' -ExcludeBuiltin).Name -eq 'test') 'WGM offered a built-in profile or folder for removal'
+
+        function Get-Service($Name) { if (!$Name) { foreach ($n in 'first-wpm','other','last-wpm') { @{ Name=$n } } } }
+        function gsudo { $script:LASTEXITCODE = 1; 'Simulated failure' }
+        Set-Content -LiteralPath $source -Value "[Socks5]`r`nBindAddress = 0.0.0.0:1234`r`n" -NoNewline
+        $message = _AddSocks first $source 1080 6>&1 | Out-String
+        $saved = Get-Content "$confDir\first.conf" -Raw
+        Assert ($saved -match 'BindAddress = 127\.0\.0\.1:1080\s+TunnelDomains = \.\*') 'WPM lost loopback or domain settings on Windows line endings'
+        Assert ($message -match 'Failed to start' -and (Get-Content $source -Raw).Contains('0.0.0.0:1234')) 'WPM reported success or changed the source'
+        Assert (!(_ServyBatchAction stop 'first-wpm')) 'Command output masked a failed WPM control action'
+        function _ServyBatchAction($Verb, $ServiceNames) { $calls.Add("$Verb $ServiceNames"); $true }
+        $calls = [Collections.Generic.List[string]]::new()
+        _ControlTunnels start 6>$null
+        _ControlTunnels restart -All 6>$null
+        Assert (($calls -join ',') -eq 'start first-wpm,restart first-wpm last-wpm') 'WPM selected the wrong services'
+    }
     $data = Join-Path $root 'windows-config-files'
     $backups = Join-Path $root 'backups'
     $blocked = Join-Path $root 'not-a-directory'

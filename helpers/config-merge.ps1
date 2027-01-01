@@ -277,9 +277,7 @@ function _LineHasJsonCode([string]$Line, [ref]$InBlockComment)
 
 # Inserts missing keys as lines into a JSONC file so comments and formatting survive.
 # Existing keys with a different value are left untouched and reported for hand editing.
-function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDictionary]$Settings, $Data, [switch]$Preview)
-{
-    $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
+function _MergeJsoncSettings($Text, $Settings, $Data) {
     $edits = [System.Collections.Generic.List[object]]::new()
     foreach ($key in $Settings.Keys)
     {
@@ -291,8 +289,7 @@ function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDi
         {
             if ($data[$key] -isnot [System.Collections.IDictionary])
             {
-                $result.Error = "wrong existing value for '$key'; edit by hand"
-                return $result
+                throw "wrong existing value for '$key'; edit by hand"
             }
             foreach ($sub in $Settings[$key].Keys)
             {
@@ -302,23 +299,17 @@ function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDi
                 }
                 elseif (-not (_ValueMatches $data[$key][$sub] $Settings[$key][$sub]))
                 {
-                    $result.Error = "wrong existing value for '$key.$sub'; edit by hand"
-                    return $result
+                    throw "wrong existing value for '$key.$sub'; edit by hand"
                 }
             }
         }
         elseif (-not (_ValueMatches $data[$key] $Settings[$key]))
         {
-            $result.Error = "wrong existing value for '$key'; edit by hand"
-            return $result
+            throw "wrong existing value for '$key'; edit by hand"
         }
     }
 
-    if ($edits.Count -eq 0)
-    {
-        $result.Success = $true
-        return $result
-    }
+    if (!$edits.Count) { return }
 
     $eol = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
     $rawLines = [regex]::Split($Text, "\r?\n")
@@ -349,7 +340,7 @@ function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDi
             {
                 if ($list[$i] -match $pat) { $opener = $i; $indent = $Matches[1]; break }
             }
-            if ($opener -lt 0) { $result.Error = 'unsupported formatting; edit by hand'; return $result }
+            if ($opener -lt 0) { throw 'unsupported formatting; edit by hand' }
 
             $closePat = '^' + [regex]::Escape($indent) + '\}'
             for ($i = $opener + 1; $i -lt $list.Count; $i++)
@@ -360,8 +351,7 @@ function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDi
 
         if ($opener -lt 0 -or $closer -le $opener)
         {
-            $result.Error = 'unsupported formatting; edit by hand'
-            return $result
+            throw 'unsupported formatting; edit by hand'
         }
 
         $inBlock = $false
@@ -396,79 +386,53 @@ function _SetJsoncSettings([string]$Path, [string]$Text, [System.Collections.IDi
     {
         if (-not (_ValueMatches $verified[$key] $Settings[$key]))
         {
-            $result.Error = 'failed to validate merged JSONC; edit by hand'
-            return $result
+            throw 'failed to validate merged JSONC; edit by hand'
         }
     }
 
-    if ($Preview) { return @{ Success=$true; Changed=$true; Content=$newText } }
-    _BackupMergeFile $Path
-    [System.IO.File]::WriteAllText($Path, $newText)
-    $result.Success = $true
-    $result.Changed = $true
-    return $result
+    return $newText
 }
 
-function Set-JsonSettings([string]$Path, [System.Collections.IDictionary]$Settings, [switch]$Preview)
-{
-    $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
-    try
+function _MergeJsonSettings($Path, $Settings) {
+    $data = @{}
+    if (Test-Path -LiteralPath $Path -ErrorAction Stop)
     {
-        $data = @{}
-        if (Test-Path -LiteralPath $Path -ErrorAction Stop)
+        $text = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+        if ($text -and $text.Trim())
         {
-            $text = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
-            if ($text -and $text.Trim())
-            {
-                $options = @{}
-                if ($PSVersionTable.PSVersion -ge [version]'7.5') { $options.DateKind = 'String' }
-                $data = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -ErrorAction Stop @options
-                if ($data -isnot [System.Collections.IDictionary]) { throw 'Expected a JSON object' }
+            $options = @{}
+            if ($PSVersionTable.PSVersion -ge [version]'7.5') { $options.DateKind = 'String' }
+            $data = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -ErrorAction Stop @options
+            if ($data -isnot [System.Collections.IDictionary]) { throw 'Expected a JSON object' }
 
-                # Zed records extension opt-outs as false. Respect them in both JSON and JSONC.
-                if ($Settings.Contains('auto_install_extensions') -and $data['auto_install_extensions'] -is [System.Collections.IDictionary])
+            # Zed records extension opt-outs as false. Respect them in both JSON and JSONC.
+            if ($Settings.Contains('auto_install_extensions') -and $data['auto_install_extensions'] -is [System.Collections.IDictionary])
+            {
+                $Settings = $Settings + @{}
+                $extensions = $Settings['auto_install_extensions'] + @{}
+                foreach ($id in $Settings['auto_install_extensions'].Keys)
                 {
-                    $Settings = $Settings + @{}
-                    $extensions = $Settings['auto_install_extensions'] + @{}
-                    foreach ($id in $Settings['auto_install_extensions'].Keys)
-                    {
-                        if ([object]::Equals($data['auto_install_extensions'][$id], $false)) { $extensions[$id] = $false }
-                    }
-                    $Settings['auto_install_extensions'] = $extensions
+                    if ([object]::Equals($data['auto_install_extensions'][$id], $false)) { $extensions[$id] = $false }
                 }
-                if (_HasJsonComments $text)
-                {
-                    return (_SetJsoncSettings -Path $Path -Text $text -Settings $Settings -Data $data -Preview:$Preview)
-                }
+                $Settings['auto_install_extensions'] = $extensions
+            }
+            if (_HasJsonComments $text)
+            {
+                return _MergeJsoncSettings $text $Settings $data
             }
         }
-
-        $changed = $false
-        foreach ($key in $Settings.Keys)
-        {
-            if (-not (_ValueMatches $data[$key] $Settings[$key]))
-            {
-                $data[$key] = _MergeValue $data[$key] $Settings[$key]
-                $changed = $true
-            }
-        }
-
-        $result.Success = $true
-        if (-not $changed) { return $result }
-
-        $content = (($data | ConvertTo-Json -Depth 100 -WarningAction Stop) + "`n")
-        if ($Preview) { return @{ Success=$true; Changed=$true; Content=$content } }
-        _BackupMergeFile $Path
-        $null = New-Item -ItemType Directory -Path (Split-Path $Path) -Force
-        [System.IO.File]::WriteAllText($Path, $content)
-        $result.Changed = $true
     }
-    catch
+
+    $changed = $false
+    foreach ($key in $Settings.Keys)
     {
-        $result.Success = $false
-        $result.Error = $_.Exception.Message
+        if (-not (_ValueMatches $data[$key] $Settings[$key]))
+        {
+            $data[$key] = _MergeValue $data[$key] $Settings[$key]
+            $changed = $true
+        }
     }
-    return $result
+    if ($changed) { return ($data | ConvertTo-Json -Depth 100 -WarningAction Stop) + "`n" }
 }
 
 . "$PSScriptRoot\terminal-settings.ps1"
@@ -578,35 +542,35 @@ function _SetTomlKey([string[]]$Lines, [string]$Table, [string]$Key, [string]$Va
     return , $list.ToArray()
 }
 
-function Set-TomlSettings([string]$Path, [System.Collections.IDictionary]$Settings, [switch]$Preview)
-{
-    $result = [pscustomobject]@{ Path = $Path; Success = $false; Changed = $false; Error = $null }
-    try
+function _MergeTomlSettings($Path, $Settings) {
+    $original = @()
+    if (Test-Path -LiteralPath $Path -ErrorAction Stop) { $original = @(Get-Content -LiteralPath $Path -ErrorAction Stop) }
+    _TestTomlLayout $original $Settings.Keys
+    $lines = $original
+
+    foreach ($dotted in $Settings.Keys)
     {
-        $original = @()
-        if (Test-Path -LiteralPath $Path -ErrorAction Stop) { $original = @(Get-Content -LiteralPath $Path -ErrorAction Stop) }
-        _TestTomlLayout $original $Settings.Keys
-        $lines = $original
+        $table, $key = $dotted -split '\.', -2
+        if ($null -eq $key) { $table, $key = '', $dotted }
+        $lines = _SetTomlKey $lines $table $key $Settings[$dotted]
+    }
+    $text = $lines -join "`n"
+    if ($text -cne ($original -join "`n")) { return $text + "`n" }
+}
 
-        foreach ($dotted in $Settings.Keys)
-        {
-            $table, $key = $dotted -split '\.', -2
-            if ($null -eq $key) { $table, $key = '', $dotted }
-            $lines = _SetTomlKey $lines $table $key $Settings[$dotted]
-        }
-
-        $result.Success = $true
-        if (($lines -join "`n") -ceq ($original -join "`n")) { return $result }
-
-        $content = (($lines -join "`n") + "`n")
+# Apply and reset previews must produce the same content for each file format.
+function Set-ConfigSettings($Path, $Settings, [ValidateSet('json','toml')]$Format, [switch]$Preview) {
+    $result = [pscustomobject]@{ Path=$Path; Success=$true; Changed=$false; Error=$null }
+    try {
+        $content = if ($Format -eq 'toml') { _MergeTomlSettings $Path $Settings }
+                   else { _MergeJsonSettings $Path $Settings }
+        if ($null -eq $content) { return $result }
         if ($Preview) { return @{ Success=$true; Changed=$true; Content=$content } }
         _BackupMergeFile $Path
-        $null = New-Item -ItemType Directory -Path (Split-Path $Path) -Force
-        [System.IO.File]::WriteAllText($Path, $content)
+        $null = [IO.Directory]::CreateDirectory((Split-Path $Path))
+        [IO.File]::WriteAllText($Path, $content)
         $result.Changed = $true
-    }
-    catch
-    {
+    } catch {
         $result.Success = $false
         $result.Error = $_.Exception.Message
     }
@@ -617,8 +581,7 @@ function Set-Settings
 {
     foreach ($target in Get-MergeTargets)
     {
-        $r = if ($target.Format -eq 'toml') { Set-TomlSettings $target.Path $target.Settings }
-             else { Set-JsonSettings $target.Path $target.Settings }
+        $r = Set-ConfigSettings $target.Path $target.Settings $target.Format
         $r | Add-Member -NotePropertyName Name -NotePropertyValue $target.Name -PassThru
     }
 }
@@ -656,8 +619,7 @@ function Restore-MergeFile($Target) {
     $current = Read-ConfigFile $path
     if ($null -eq $current) { return 'Edited' }
 
-    $expected = if ($Target.Format -eq 'toml') { Set-TomlSettings $backup $Target.Settings -Preview }
-                else { Set-JsonSettings $backup $Target.Settings -Preview }
+    $expected = Set-ConfigSettings $backup $Target.Settings $Target.Format -Preview
     if (!$expected.Success) { throw $expected.Error }
     $text = [IO.File]::ReadAllText($path)
     if ($expected.Changed -and [string]::Equals($text, $expected.Content, [StringComparison]::Ordinal)) {

@@ -137,8 +137,8 @@ Invoke-ResetStep 'Nord fragment' {
 
 Write-Host '> Checking cloned repositories' -ForegroundColor Blue
 Invoke-ResetStep 'Repository list' {
-    foreach ($entry in Get-RepoList) {
-        Invoke-ResetStep "Repository $entry" { Remove-SetupRepo (Get-RepoEntry $entry) }
+    foreach ($repo in Get-RepoList) {
+        Invoke-ResetStep "Repository $($repo.Name)" { Remove-SetupRepo $repo }
     }
 }
 

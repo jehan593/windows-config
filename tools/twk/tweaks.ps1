@@ -63,25 +63,25 @@ function Get-TwkTweaks
             Id='FDM'; Name='Restrict FDM to local proxies (Windows Firewall)'; CanReset=$true
             Preview=@('Limit Free Download Manager (fdm.exe) to local connections.', 'Downloads and torrents may fail without a local proxy.')
             ResetPreview=@('Remove twk rules for Free Download Manager. Direct connections can resume.')
-            Apply={ Set-FdmFirewall }; Reset={ Set-FdmFirewall -Restore }
+            Apply={ Set-LoopbackFirewall FDM }; Reset={ Set-LoopbackFirewall FDM -Restore }
         }
         [pscustomobject]@{
             Id='OVD'; Name='Restrict Open Video Downloader to local proxies (Windows Firewall)'; CanReset=$true
             Preview=@('Allow only local connections for Open Video Downloader, yt-dlp, ffmpeg, ffprobe and deno.', 'Configure a local proxy separately. Thumbnails and updates may fail.')
             ResetPreview=@('Remove twk rules for Open Video Downloader and its four bundled tools.')
-            Apply={ Set-OvdFirewall }; Reset={ Set-OvdFirewall -Restore }
+            Apply={ Set-LoopbackFirewall OVD }; Reset={ Set-LoopbackFirewall OVD -Restore }
         }
         [pscustomobject]@{
             Id='Firefox'; Name='Restrict Firefox to local proxies (Windows Firewall)'; CanReset=$true
             Preview=@('Block Firefox internet and LAN access except through a local proxy. Exclude Tor Browser.')
             ResetPreview=@('Remove twk rules for Firefox. Direct connections can resume.')
-            Apply={ Set-BrowserFirewall Firefox }; Reset={ Set-BrowserFirewall Firefox -Restore }
+            Apply={ Set-LoopbackFirewall Firefox }; Reset={ Set-LoopbackFirewall Firefox -Restore }
         }
         [pscustomobject]@{
             Id='MullvadBrowser'; Name='Restrict Mullvad Browser to local proxies (Windows Firewall)'; CanReset=$true
             Preview=@('Block Mullvad Browser Release internet and LAN access except through a local proxy.')
             ResetPreview=@('Remove twk rules for Mullvad Browser Release. Direct connections can resume.')
-            Apply={ Set-BrowserFirewall MullvadBrowser }; Reset={ Set-BrowserFirewall MullvadBrowser -Restore }
+            Apply={ Set-LoopbackFirewall MullvadBrowser }; Reset={ Set-LoopbackFirewall MullvadBrowser -Restore }
         }
         Get-ManagedTweaks
     )

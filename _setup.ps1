@@ -263,8 +263,7 @@ Invoke-SetupStep Terminal 'Nord theme fragment' {
 }
 
 Write-Host "`n> Cloning Repos" -ForegroundColor Blue
-foreach ($entry in (Get-RepoList)) {
-    $repo = Get-RepoEntry $entry
+foreach ($repo in Get-RepoList) {
     Invoke-SetupStep Repositories $repo.DisplayPath {
         if (Test-Path -LiteralPath (Join-Path $repo.Path '.git')) { return 'Present' }
         if (Test-Path -LiteralPath $repo.Path) { return 'Skipped' }

@@ -281,6 +281,12 @@ function _GetNativeArch { 'x64' }
 Assert ((_SelectAsset $assets '*x64.exe').name -eq 'app-x64.exe') 'Architecture/pattern matching failed'
 Assert ($null -eq (_SelectAsset $assets '*old.exe')) 'Pattern miss silently selected another asset'
 Assert ($null -eq (_SelectAsset @([pscustomobject]@{name='source.zip'}) '*')) 'Archive offered as installer'
+& {
+    function _SelectAssetFromList { throw 'Unexpected archive prompt' }
+    $tracked = @{install_type='archive'; current_asset='source.zip'; pattern_explicit=$true; pattern='*.zip'}
+    $release = @{assets=@(@{name='source.zip'},@{name='app-x64.zip'})}
+    Assert ((_SelectTrackedAsset 'test' $tracked $release $null).name -eq 'app-x64.zip') 'Exact filename bypassed source archive filtering'
+}
 Assert ($null -eq (_SelectAsset @([pscustomobject]@{name='app-arm64.exe'}) '*')) 'Wrong architecture auto-selected'
 Assert ($null -eq (_SelectAsset @([pscustomobject]@{name='a-x64.exe'},[pscustomobject]@{name='b-x64.exe'}) '*')) 'Ambiguous installer auto-selected'
 function _SelectAssetFromList($Candidates, $RecommendedName, $Prompt) { $Candidates | Where-Object name -eq 'app-x64.exe' }

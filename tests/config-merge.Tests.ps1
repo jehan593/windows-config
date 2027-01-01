@@ -21,17 +21,17 @@ try {
     $original = '{"nested":{"keep":42},"other":"value"}'
     [IO.File]::WriteAllText($file, $original)
     $wanted = @{ nested = @{ enabled = $false } }
-    $result = Set-JsonSettings $file $wanted
+    $result = Set-ConfigSettings -Format json $file $wanted
     Assert ($result.Success -and $result.Changed) "JSON merge failed $($result.Error)"
     $data = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
     Assert ($data.nested.keep -eq 42 -and $data.other -eq 'value' -and $data.nested.enabled -eq $false) 'JSON merge lost siblings'
-    Assert (!(Set-JsonSettings $file $wanted).Changed) 'JSON changed on second pass'
+    Assert (!(Set-ConfigSettings -Format json $file $wanted).Changed) 'JSON changed on second pass'
     Assert ([IO.File]::ReadAllText("$file.ai-bak") -ceq $original) 'Incorrect JSON backup'
 
     $typed = Join-Path $root 'typed.json'
     [IO.File]::WriteAllText($typed, '{"enabled":"false","name":"nord","nested":{"size":"13","flag":0,"keep":42}}')
     $expected = @{ enabled=$false; name='Nord'; nested=@{ size=13.0; flag=$false } }
-    $result = Set-JsonSettings $typed $expected
+    $result = Set-ConfigSettings -Format json $typed $expected
     Assert ($result.Success -and $result.Changed) 'Wrong JSON types or case reported current'
     $data = Get-Content -LiteralPath $typed -Raw | ConvertFrom-Json
     Assert ([object]::Equals($data.enabled, $false) -and $data.name -ceq 'Nord') 'String boolean or case mismatch survived merge'
@@ -42,32 +42,32 @@ try {
 
     $zed = (Get-MergeTargets | Where-Object Name -eq 'Zed').Settings
     $zedFile = Join-Path $root 'zed.json'
-    $result = Set-JsonSettings $zedFile $zed
+    $result = Set-ConfigSettings -Format json $zedFile $zed
     $data = Get-Content -LiteralPath $zedFile -Raw | ConvertFrom-Json
     Assert ($result.Success -and [object]::Equals($data.auto_install_extensions.nord, $true) -and $data.theme.dark -ceq 'Nord Dark') 'Fresh Zed setup missed Nord'
     foreach ($comment in '', '// keep this') {
         $content = @('{', '  "auto_install_extensions": {', '    "nord": false,', '    "other": true', '  }', '}') -join "`n"
         [IO.File]::WriteAllText($zedFile, "$comment`n$content")
-        $result = Set-JsonSettings $zedFile $zed
+        $result = Set-ConfigSettings -Format json $zedFile $zed
         $data = Get-Content -LiteralPath $zedFile -Raw | ConvertFrom-Json
         Assert ($result.Success -and $result.Changed -and $data.theme.dark -ceq 'Nord Dark') "Zed opt-out blocked other settings $($result.Error)"
         Assert ([object]::Equals($data.auto_install_extensions.nord, $false) -and $data.auto_install_extensions.other) 'Zed extension preferences overwritten'
-        $result = Set-JsonSettings $zedFile $zed
+        $result = Set-ConfigSettings -Format json $zedFile $zed
         Assert ($result.Success -and !$result.Changed -and $zed.auto_install_extensions.nord) 'Zed opt-out changed defaults or caused redundant writes'
     }
 
     $file = Join-Path $root 'prefs.jsonc'
     [IO.File]::WriteAllLines($file, @('{','  // keep this','  "nested": {','    "keep": 42 // inline','  }','}'))
-    $result = Set-JsonSettings $file $wanted
+    $result = Set-ConfigSettings -Format json $file $wanted
     Assert ($result.Success -and $result.Changed) "JSONC merge failed $($result.Error)"
     $text = [IO.File]::ReadAllText($file)
     Assert ($text -match '// keep this' -and $text -match '// inline' -and ($text | ConvertFrom-Json).nested.keep -eq 42) 'JSONC lost comments or sibling'
-    $result = Set-JsonSettings $file $wanted
+    $result = Set-ConfigSettings -Format json $file $wanted
     Assert ($result.Success -and !$result.Changed) 'JSONC changed on second pass'
     foreach ($wrong in '"false"', '0', '[false]') {
         $content = "{`n  // keep this`n  `"nested`": { `"enabled`": $wrong }`n}"
         [IO.File]::WriteAllText($file, $content)
-        $result = Set-JsonSettings $file $wanted
+        $result = Set-ConfigSettings -Format json $file $wanted
         Assert (!$result.Success -and $result.Error -like '*nested.enabled*' -and [IO.File]::ReadAllText($file) -ceq $content) 'JSONC type conflict silently accepted or overwritten'
     }
 
@@ -80,14 +80,14 @@ try {
         $ErrorActionPreference = 'Continue'
         $file = Join-Path $root 'blocked.json'
         [IO.File]::WriteAllText($file, $original)
-        $result = Set-JsonSettings $file $wanted
+        $result = Set-ConfigSettings -Format json $file $wanted
         Assert (!$result.Success -and $result.Error -like '*backup failure*' -and [IO.File]::ReadAllText($file) -ceq $original) 'JSON write despite backup failure'
         $null = [IO.Directory]::CreateDirectory("$file.windows-config.restore")
         AssertThrows { Set-TerminalSettings $file } 'Terminal ignored an unusable restore path'
         Assert ([IO.File]::ReadAllText($file) -ceq $original) 'Terminal wrote despite backup failure'
         $toml = Join-Path $root 'blocked.toml'
         [IO.File]::WriteAllText($toml, '[tui]')
-        $result = Set-TomlSettings $toml @{'tui.theme'='"nord"'}
+        $result = Set-ConfigSettings -Format toml $toml @{'tui.theme'='"nord"'}
         Assert (!$result.Success -and [IO.File]::ReadAllText($toml) -ceq '[tui]') 'TOML write despite backup failure'
     }
 
@@ -97,16 +97,16 @@ try {
         $target = @{ Path=$app; Name='Test app'; Format='json'; Settings=$prefs }
         $initial = '{"nested":{"managed":"original","changed":0,"other":"initial"}}'
         [IO.File]::WriteAllText($app, $initial)
-        $null = Set-JsonSettings $app $prefs
+        $null = Set-ConfigSettings -Format json $app $prefs
         Assert ((Restore-MergeFile $target) -eq 'Restored' -and [IO.File]::ReadAllText($app) -ceq $initial) 'Exact JSON restore failed'
         Assert ((Restore-MergeFile $target) -eq 'Skipped') 'Repeated restore used a consumed backup'
-        $null = Set-JsonSettings $app $prefs
+        $null = Set-ConfigSettings -Format json $app $prefs
         [IO.File]::WriteAllText($app, '{"nested":{"managed":"setup","changed":2,"other":"edited"},"flag":true,"new":[1,2]}')
         Assert ((Restore-MergeFile $target) -eq 'Merged') 'Edited settings were not merged'
         $data = [IO.File]::ReadAllText($app) | ConvertFrom-Json -AsHashtable
         Assert ($data.nested.managed -eq 'original' -and !$data.Contains('flag')) 'Setup fields were not undone'
         Assert ($data.nested.changed -eq 2 -and $data.nested.other -eq 'edited' -and $data.new.Count -eq 2) 'Subsequent settings lost'
-        $null = Set-JsonSettings $app $prefs
+        $null = Set-ConfigSettings -Format json $app $prefs
         [IO.File]::WriteAllText($app, '{bad')
         AssertThrows { Restore-MergeFile $target } 'Invalid live settings replaced'
         Assert ([IO.File]::Exists("$app.ai-bak") -and [IO.File]::ReadAllText($app) -eq '{bad') 'Failed reset lost live settings or backup'
@@ -118,7 +118,7 @@ try {
             $target = @{Path=$path; Format=$format; Settings=@{flag='false'}}
             $initial = if ($format -eq 'json') { "{`n  // keep`n  `"key`": 1`n}`n" } else { "# keep`nflag = true`n" }
             [IO.File]::WriteAllText($path, $initial)
-            $result = if ($format -eq 'json') { Set-JsonSettings $path $target.Settings } else { Set-TomlSettings $path $target.Settings }
+            $result = Set-ConfigSettings $path $target.Settings $format
             Assert ($result.Changed) "Failed to prepare $format test"
             $applied = [IO.File]::ReadAllText($path)
             $edited = $applied.Replace('keep','later edit')
@@ -211,16 +211,16 @@ try {
     $toml = Join-Path $root 'config.toml'
     $settings = (Get-MergeTargets | Where-Object Format -eq 'toml').Settings
     [IO.File]::WriteAllLines($toml, @('model = "keep"', '[tui] # colors', 'theme = "old" # keep this too', 'other = true', '[projects."C:\\My Project"]', 'trust_level = "trusted"'))
-    $result = Set-TomlSettings $toml $settings
+    $result = Set-ConfigSettings -Format toml $toml $settings
     Assert ($result.Success -and $result.Changed) "TOML update failed $($result.Error)"
     $lines = Get-Content -LiteralPath $toml
     Assert (($lines -match '^\[tui\]').Count -eq 1 -and '[tui] # colors' -in $lines -and 'theme = "nord" # keep this too' -in $lines) 'Commented table duplicated or comment lost'
     Assert ('model = "keep"' -in $lines -and 'other = true' -in $lines -and 'trust_level = "trusted"' -in $lines) 'Lost unrelated TOML keys'
-    $result = Set-TomlSettings $toml $settings
+    $result = Set-ConfigSettings -Format toml $toml $settings
     Assert ($result.Success -and !$result.Changed) "TOML rerun failed $($result.Error)"
     foreach ($bad in @("[tui]`n[tui] # duplicate", 'tui = { theme = "old" }', 'tui.theme = "old"', 'tui.other = 1', '[tui.theme.other]', '["tui"]', '[[tui]]', "[tui]`ntheme = 1`ntheme = 2", 'a = """multiline')) {
         [IO.File]::WriteAllText($toml, $bad)
-        $result = Set-TomlSettings $toml $settings
+        $result = Set-ConfigSettings -Format toml $toml $settings
         Assert (!$result.Success -and [IO.File]::ReadAllText($toml) -ceq $bad) "Ambiguous TOML modified $bad"
     }
 

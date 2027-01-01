@@ -1,15 +1,4 @@
-# ==============================================================================
-# MARTIAN MONO NERD FONT INSTALL
-# ==============================================================================
-# Silent by design - returns a result object:
-#   Success       install succeeded
-#   UpToDate      already at latest version
-#   Error         exception message (when Success is $false)
-#   Installed     newly copied to \Windows\Fonts
-#   Updated       existing files overwritten
-#   SkippedInUse  held open by a running app, left alone
-#   RebootCleanup queued for deletion at next reboot
-# Also exposes Get-FontRegistryName so setup/reset compute the same key name.
+# Silent install and version check shared by setup, cup and upfont.
 function Get-FontRegistryName
 {
     param([Parameter(Mandatory)][string]$FontName)
@@ -34,6 +23,35 @@ function Test-MartianMonoInstallation($Directory, $RegistryPath) {
             $registered.(Get-FontRegistryName $name) -ne $name) { return $false }
     }
     return $true
+}
+
+# A running application can lock a font against overwrite but still allow
+# renaming it. Keep the old copy until its replacement is in place.
+function Update-LockedFont($Source, $Path, $Result) {
+    $old = "$Path.old"
+    try {
+        Move-Item -LiteralPath $Path -Destination $old -Force -ErrorAction Stop
+        Copy-Item -LiteralPath $Source.FullName -Destination $Path -Force -ErrorAction Stop
+    } catch {
+        if ((Test-Path -LiteralPath $old) -and !(Test-Path -LiteralPath $Path)) {
+            Move-Item -LiteralPath $old -Destination $Path -Force -ErrorAction SilentlyContinue
+        }
+        $Result.SkippedInUse += $Source.Name
+        return
+    }
+    $Result.Updated += $Source.Name
+    try { Remove-Item -LiteralPath $old -Force -ErrorAction Stop }
+    catch {
+        if (!('Win32.FontUtil' -as [type])) {
+            Add-Type -Namespace Win32 -Name FontUtil -ErrorAction Stop -MemberDefinition '
+                [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+                public static extern bool MoveFileEx(string source, string target, int flags);'
+        }
+        # MOVEFILE_DELAY_UNTIL_REBOOT with a null target schedules deletion.
+        if ([Win32.FontUtil]::MoveFileEx($old, [NullString]::Value, 4)) {
+            $Result.RebootCleanup += "$($Source.Name).old"
+        }
+    }
 }
 
 function Install-MartianMonoFont
@@ -75,21 +93,6 @@ function Install-MartianMonoFont
         }
         if ($CheckOnly) { return $result }
 
-        if ($Update -and -not ([System.Management.Automation.PSTypeName]'Win32.FontUtil').Type) {
-            Add-Type -ErrorAction Stop -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-namespace Win32 {
-    public static class FontUtil {
-        // MOVEFILE_DELAY_UNTIL_REBOOT with a null target deletes the file at
-        // next boot - the only way to remove a file an app still holds open.
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        public static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags);
-    }
-}
-"@
-        }
-
         $fontZipUrl = "https://github.com/ryanoasis/nerd-fonts/releases/download/$latestTag/MartianMono.zip"
         $stage = [IO.Directory]::CreateTempSubdirectory('MartianMono-').FullName
         $fontTempDir = Join-Path $stage 'fonts'
@@ -109,10 +112,7 @@ namespace Win32 {
         $registered = Get-ItemProperty -LiteralPath $fontsRegPath -ErrorAction Stop
         foreach ($font in $fontFiles) {
             $destPath  = Join-Path $windowsFontDir $font.Name
-            $stalePath = "$destPath.old"
-
-            # Leftover from a previous in-use swap whose reboot-delete hasn't happened.
-            if ($Update) { Remove-Item $stalePath -Force -ErrorAction SilentlyContinue }
+            if ($Update) { Remove-Item -LiteralPath "$destPath.old" -Force -ErrorAction SilentlyContinue }
 
             if (!(Test-Path -LiteralPath $destPath)) {
                 Copy-Item -LiteralPath $font.FullName -Destination $destPath -Force -ErrorAction Stop
@@ -122,30 +122,10 @@ namespace Win32 {
                     (Get-FileHash -LiteralPath $font.FullName -ErrorAction Stop).Hash) {
                 if (!$Update) { throw "Existing $($font.Name) differs. Run with -Update." }
                 try {
-                    Copy-Item -Path $font.FullName -Destination $destPath -Force -ErrorAction Stop
+                    Copy-Item -LiteralPath $font.FullName -Destination $destPath -Force -ErrorAction Stop
                     $result.Updated += $font.Name
-                }
-                catch [System.IO.IOException] {
-                    # File in use - can't overwrite, but CAN rename. Move it aside, put the
-                    # new copy in place, and queue the stale one for reboot-delete.
-                    try {
-                        Move-Item -Path $destPath -Destination $stalePath -Force -ErrorAction Stop
-                        Copy-Item -Path $font.FullName -Destination $destPath -Force -ErrorAction Stop
-                        $result.Updated += $font.Name
-
-                        try { Remove-Item $stalePath -Force -ErrorAction Stop }
-                        catch {
-                            if ([Win32.FontUtil]::MoveFileEx($stalePath, $null, 4)) {
-                                $result.RebootCleanup += "$($font.Name).old"
-                            }
-                        }
-                    }
-                    catch {
-                        if ((Test-Path $stalePath) -and -not (Test-Path $destPath)) {
-                            Move-Item -Path $stalePath -Destination $destPath -Force -ErrorAction SilentlyContinue
-                        }
-                        $result.SkippedInUse += $font.Name
-                    }
+                } catch [IO.IOException] {
+                    Update-LockedFont $font $destPath $result
                 }
             }
 

@@ -19,44 +19,36 @@ if ($missingDeps.Count -gt 0)
 . "$ConfigPath\helpers\wgm-helper.ps1"
 
 # --- Paths --------------------------------------------------------------------
-$wgmRoot    = "$env:LOCALAPPDATA\windows-config-files\wgm"
-$configsDir = "$wgmRoot\configs"
+$configsDir = "$env:LOCALAPPDATA\windows-config-files\wgm\configs"
 New-Item -ItemType Directory -Path $configsDir -Force > $null
-$warpConf   = "$env:LOCALAPPDATA\windows-config-files\wgm\configs\warp\warp.conf"
+$warpConf   = "$configsDir\warp\warp.conf"
 
 # --- Helpers ------------------------------------------------------------------
 
 function _GetAllConfigs {
-    $list = [System.Collections.Generic.List[hashtable]]::new()
-    $list.Add(@{ Name = "warp"; Path = $warpConf; Builtin = $true })
-    Get-ChildItem "$configsDir\*.conf" -ErrorAction SilentlyContinue |
-        Where-Object { $_.BaseName -ne "warp" } |
-        Sort-Object Name |
-        ForEach-Object {
-            $list.Add(@{ Name = $_.BaseName; Path = $_.FullName; Builtin = $false })
+    [pscustomobject]@{ Name = "warp"; Path = $warpConf; Builtin = $true }
+    Get-ChildItem "$configsDir\*.conf" -File -ErrorAction SilentlyContinue |
+        Where-Object BaseName -ne "warp" | Sort-Object Name | ForEach-Object {
+            [pscustomobject]@{ Name = $_.BaseName; Path = $_.FullName; Builtin = $false }
         }
-    return $list
 }
 
-# --- FZF picker ---------------------------------------------------------------
-function _PickConfig {
-    param([string]$Prompt = "Select WireGuard profile")
-    $configs = _GetAllConfigs
-    if ($configs.Count -eq 0) {
-        Write-Host "No WireGuard configs available." -ForegroundColor Yellow
-        return $null
+function _PickConfig($Prompt, [switch]$ExcludeBuiltin) {
+    $configs = @(_GetAllConfigs | Where-Object { !$ExcludeBuiltin -or !$_.Builtin })
+    if (!$configs) {
+        Write-Host "No profiles to remove." -ForegroundColor Yellow
+        return
     }
-    $lines = $configs | ForEach-Object { $_.Name }
-    [string]$selected = $lines | fzf --prompt="$Prompt > " --reverse --height=40%
-    if (-not $selected) { return $null }
-    return $configs | Where-Object { $_.Name -eq $selected.Trim() } | Select-Object -First 1
+    $selected = $configs.Name | fzf --prompt="$Prompt > " --reverse --height=40%
+    if (!$selected) { Write-Host "Cancelled." -ForegroundColor Yellow; return }
+    $configs | Where-Object Name -eq $selected | Select-Object -First 1
 }
 
 # --- Actions ------------------------------------------------------------------
 function _WgOn
 {
     $wgProfile = _PickConfig "Connect to"
-    if (-not $wgProfile) { Write-Host "Cancelled." -ForegroundColor Yellow; return }
+    if (!$wgProfile) { return }
 
     $active = Get-WgmActiveTunnel
     if ($active) {
@@ -77,7 +69,7 @@ function _WgOn
         }
     }
 
-    if (-not (Test-Path $wgProfile.Path)) {
+    if (-not (Test-Path -LiteralPath $wgProfile.Path)) {
         if ($wgProfile.Builtin -and $wgProfile.Name -eq "warp") {
             Write-Host "Generating warp config with wgcf..." -ForegroundColor Yellow
             $warpDir = Split-Path $wgProfile.Path -Parent
@@ -145,62 +137,27 @@ function _WgAdd
         return
     }
 
-    $existingConfigs = _GetAllConfigs
-    if ($existingConfigs.Name -contains $Name) {
-        Write-Host "'$Name' already exists" -ForegroundColor Red
+    if (!$Name -or $Name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+        Write-Host "Invalid name '$Name'" -ForegroundColor Red
         return
     }
 
-    $src = Resolve-Path $SourcePath -ErrorAction SilentlyContinue
-    if (-not $src) {
-        Write-Host "Source file not found: $SourcePath" -ForegroundColor Red
-        return
-    }
-
-    if ($src -is [array]) { $src = $src[0] }
-
-    if (Test-Path -LiteralPath $src.Path -PathType Container) {
-        Write-Host "Source path is a folder, not a file: $($src.Path)" -ForegroundColor Red
-        return
-    }
-
-    $dest = "$configsDir\$Name.conf"
-    $copySucceeded = $false
     try {
-        Copy-Item -LiteralPath $src.Path -Destination $dest -Force -ErrorAction Stop
-        $copySucceeded = $true
+        $src = Resolve-Path -LiteralPath $SourcePath -ErrorAction Stop
+        # Copy to an exact filename. Never replace a profile or copy into a folder.
+        [IO.File]::Copy($src.ProviderPath, "$configsDir\$Name.conf")
+        Write-Host "Added profile '$Name'." -ForegroundColor Green
     } catch {
         Write-Host "Error copying file: $_" -ForegroundColor Red
-        $copySucceeded = $false
-    }
-
-    if ($copySucceeded -and (Test-Path -LiteralPath $dest -PathType Leaf)) {
-        Write-Host "Added profile '$Name'." -ForegroundColor Green
-        Write-Host "Saved & renamed config to: $dest" -ForegroundColor Green
-    } else {
-        Write-Host "Failed to copy or rename configuration profile." -ForegroundColor Red
-        if (Test-Path -LiteralPath $dest -PathType Container) {
-            Write-Host "Unexpected folder at '$dest' - removed" -ForegroundColor Red
-            Remove-Item -LiteralPath $dest -Force -Recurse -ErrorAction SilentlyContinue
-        }
     }
 }
 
 function _WgRemove
 {
-    $configs = _GetAllConfigs | Where-Object { -not $_.Builtin }
-
-    if ($configs.Count -eq 0) {
-        Write-Host "No profiles to remove." -ForegroundColor Yellow
-        return
-    }
-
-    $selected = ($configs | ForEach-Object { $_.Name }) |
-        fzf --prompt="Remove profile > " --reverse --height=40%
-
-    if (-not $selected) { Write-Host "Cancelled." -ForegroundColor Yellow; return }
-
-    $target = "$configsDir\$selected.conf"
+    $profileToRemove = _PickConfig "Remove profile" -ExcludeBuiltin
+    if (!$profileToRemove) { return }
+    $selected = $profileToRemove.Name
+    $target = $profileToRemove.Path
     if (Test-Path -LiteralPath $target) {
         $backupRoot = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup\wgm"
         if (-not (Backup-Configs -SourcePath $target -BackupDir $backupRoot)) { return }
@@ -225,7 +182,7 @@ function _WgStatus
     $configs = _GetAllConfigs
     $runningSvcs = Get-Service -Name "WireGuardTunnel*" -ErrorAction SilentlyContinue |
                    Where-Object { $_.Status -eq "Running" } |
-                   ForEach-Object { $_.Name -replace "^WireGuardTunnel\\$", "" }
+                   ForEach-Object { $_.Name -replace '^WireGuardTunnel\$', '' }
 
     if ($runningSvcs) {
         foreach ($svc in $runningSvcs) {
@@ -239,7 +196,7 @@ function _WgStatus
     Write-Host "Registered profiles:"
 
     foreach ($cfg in $configs) {
-        $avail        = Test-Path $cfg.Path
+        $avail        = Test-Path -LiteralPath $cfg.Path
         $status_label = if ($avail) { "Available" } else { "Missing" }
         $tag          = if ($cfg.Builtin) { " [warp]" } else { "" }
         $active_marker = if ($runningSvcs -contains $cfg.Name) { " (active)" } else { "" }
@@ -256,25 +213,14 @@ function _WgStatus
 function _WgList
 {
     $configs = _GetAllConfigs
-    if ($configs.Count -eq 0) {
-        Write-Host "No profiles available." -ForegroundColor Yellow
-        return
-    }
-
     $active = Get-WgmActiveTunnel
     $nameWidth = ($configs | ForEach-Object { $_.Name.Length } | Measure-Object -Maximum).Maximum
 
     Write-Host ""
     foreach ($cfg in $configs) {
-        $isActive = ($cfg.Name -eq $active)
         $paddedName = $cfg.Name.PadRight($nameWidth)
-
-        if ($isActive) {
-            Write-Host -NoNewline $paddedName -ForegroundColor Green
-            Write-Host "  (active)" -ForegroundColor Green
-        } else {
-            Write-Host "$paddedName"
-        }
+        if ($cfg.Name -eq $active) { Write-Host "$paddedName  (active)" -ForegroundColor Green }
+        else { Write-Host $paddedName }
     }
 }
 

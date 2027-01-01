@@ -20,17 +20,7 @@ if ($missingDeps.Count -gt 0)
 }
 
 $actionLabel = if ($Reset) { 'reset' } else { 'apply' }
-$pool = if ($Reset) {
-    Get-TwkTweaks | Where-Object { $_.CanReset }
-} else {
-    Get-TwkTweaks
-}
-
-if ($Reset -and $pool.Count -eq 0)
-{
-    Write-Host "No resettable tweaks defined." -ForegroundColor Yellow
-    return
-}
+$pool = Get-TwkTweaks | Where-Object { !$Reset -or $_.CanReset }
 
 $items = Get-TwkMenuRows $pool
 $selected = $items | fzf --exact --multi --reverse `

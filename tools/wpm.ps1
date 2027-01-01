@@ -49,28 +49,29 @@ New-Item -ItemType Directory -Path $confDir -Force > $null
 # HELPERS
 # ==============================================================================
 
-function _GetSocksPort([string]$ConfFile)
+function _GetSocksPort([string]$ServiceName)
 {
-    if (-not (Test-Path $ConfFile)) { return "missing conf" }
-    $line = Get-Content $ConfFile | 
+    $confFile = "$confDir\$($ServiceName -replace '-wpm$','').conf"
+    if (-not (Test-Path -LiteralPath $confFile)) { return "missing conf" }
+    $line = Get-Content -LiteralPath $confFile |
             Where-Object { $_ -match "^\s*BindAddress" } | 
             Select-Object -First 1         
     if ($line) { return ($line -split ':')[-1].Trim() }
     return "unknown"
 }
 
-function _SelectTunnelsInteractively([string]$Header)
-{
-    $services = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*-wpm" })
-    if (-not $services)
-    {
-        Write-Host "No tunnels found." -ForegroundColor Yellow
-        return $null
-    }
+function _GetTunnels {
+    $services = @(Get-Service -ErrorAction SilentlyContinue | Where-Object Name -like '*-wpm')
+    if (!$services) { Write-Host "No tunnels found." -ForegroundColor Yellow }
+    $services
+}
+
+function _SelectTunnelsInteractively([string]$Header) {
+    $services = _GetTunnels
+    if (!$services) { return }
 
     $entries = $services | ForEach-Object {
-        $confFile = "$confDir\$($_.Name -replace '-wpm','').conf"
-        $port = _GetSocksPort $confFile
+        $port = _GetSocksPort $_.Name
         
         $displayLine = "{0,-40} [{1,-7}] (Port: {2})" -f $_.Name, $_.Status, $port
         
@@ -85,7 +86,7 @@ function _SelectTunnelsInteractively([string]$Header)
     $picked = $entries.Line | fzf $fzfFlags
     if (-not $picked) { return $null }
 
-    return ,($entries | Where-Object { $_.Line -in $picked })
+    $entries | Where-Object { $_.Line -in $picked } | ForEach-Object Svc
 }
 
 function _ServyBatchAction
@@ -103,7 +104,7 @@ function _ServyBatchAction
             if ($LASTEXITCODE -ne 0) { $success = $false }
         }
         if ($success) { exit 0 } else { exit 1 }
-    } -args $Verb, $ServiceNames
+    } -args $Verb, $ServiceNames | Out-Host
 
     return ($LASTEXITCODE -eq 0)
 }
@@ -134,47 +135,44 @@ function _AddSocks
         return
     }
 
-    $resolvedPath = Resolve-Path $ConfigPath -ErrorAction SilentlyContinue
-    if (-not $resolvedPath)
+    if (!(Test-Path -LiteralPath $ConfigPath -PathType Leaf))
     {
         Write-Host "File not found: $ConfigPath" -ForegroundColor Red
         return
     }
-    $ConfigPath = $resolvedPath.Path
     $serviceName = "$Name-wpm"
     $confDest    = "$confDir\$Name.conf"
 
-    if ((Get-Service -Name $serviceName -ErrorAction SilentlyContinue) -or (Test-Path $confDest))
+    if ((Get-Service -Name $serviceName -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $confDest))
     {
         Write-Host "'$Name' already exists" -ForegroundColor Red
         return
     }
 
-    Copy-Item $ConfigPath $confDest -Force
-
-    $content      = Get-Content $confDest -Raw
-    $socksPattern = '(?ms)(\[Socks5\][^\[]*?BindAddress\s*=\s*)[^\r\n]+'
-    if ($content -match $socksPattern)
-    {
-        $content = $content -replace $socksPattern, "`${1}127.0.0.1:$Port"
-        if ($content -notmatch '(?mis)\[Socks5\][^\[]*?^\s*TunnelDomains\s*=')
-        { $content = $content -replace '(?m)^(BindAddress\s*=\s*127\.0\.0\.1:\d+)$', "`${1}`nTunnelDomains = .*" }
+    # Write only the loopback configuration and stop before installation on I/O errors.
+    $content = Get-Content -LiteralPath $ConfigPath -Raw -ErrorAction Stop
+    if ([string]::IsNullOrWhiteSpace($content)) { throw "Empty configuration: $ConfigPath" }
+    $section = '(?m)^[ \t]*\[Socks5\]'
+    $binding = "BindAddress = 127.0.0.1:$Port"
+    if ($content -notmatch "$section[^\[]*?^[ \t]*TunnelDomains\s*=") {
+        $binding += "`nTunnelDomains = .*"
     }
-    else
-    { $content = $content.TrimEnd() + "`n`n[Socks5]`nBindAddress = 127.0.0.1:$Port`nTunnelDomains = .*`n" }
-    $content | Set-Content $confDest -NoNewline
-
-    $wireproxyExe = $wireproxyPath
+    $socksPattern = "($section[^\[]*?^)[ \t]*BindAddress\s*=[^\r\n]*"
+    if ($content -match $socksPattern) {
+        $content = $content -replace $socksPattern, "`${1}$binding"
+    } elseif ($content -match $section) {
+        $content = $content -replace $section, "[Socks5]`n$binding"
+    } else {
+        $content = $content.TrimEnd() + "`n`n[Socks5]`n$binding`n"
+    }
+    Set-Content -LiteralPath $confDest -Value $content -NoNewline -ErrorAction Stop
 
     gsudo {
-            param($sName, $wPath, $cDest)
-            servy-cli install --name="$sName" --path="$wPath" --params="-c `"$cDest`"" --startupType=Automatic --enableHealth --heartbeatInterval=10 --maxFailedChecks=3 --recoveryAction=RestartProcess --maxRestartAttempts=10
-            if ($LASTEXITCODE -eq 0) {
-                servy-cli start --name="$sName"
-                exit 0 
-            }
-            exit 1
-        } -args $serviceName, $wireproxyExe, $confDest
+        param($sName, $wPath, $cDest)
+        servy-cli install --name="$sName" --path="$wPath" --params="-c `"$cDest`"" --startupType=Automatic --enableHealth --heartbeatInterval=10 --maxFailedChecks=3 --recoveryAction=RestartProcess --maxRestartAttempts=10
+        if (!$LASTEXITCODE) { servy-cli start --name="$sName" }
+        exit $LASTEXITCODE
+    } -args $serviceName, $wireproxyPath, $confDest
 
     if ($LASTEXITCODE -eq 0)
     {
@@ -188,21 +186,15 @@ function _AddSocks
 
 function _ListSocks
 {
-    $services = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*-wpm" }
-
-    if (-not $services)
-    {
-        Write-Host "No tunnels found." -ForegroundColor Yellow
-        return
-    }
+    $services = _GetTunnels
+    if (!$services) { return }
 
     Write-Host ("`n  {0,-25} {1,-12} {2}" -f "TUNNEL SERVICE NAME", "STATUS", "PORT") 
     Write-Host ("  {0,-25} {1,-12} {2}" -f "-------------------", "------", "----") -ForegroundColor Gray
 
     foreach ($svc in $services)
     {
-        $confFile = "$confDir\$($svc.Name -replace '-wpm','').conf"
-        $port = _GetSocksPort $confFile
+        $port = _GetSocksPort $svc.Name
         $msg_line = "  {0,-25} {1,-12} {2}" -f $svc.Name, $svc.Status, $port
 
         if ($svc.Status -eq "Running") { 
@@ -221,9 +213,9 @@ function _RemoveSocks
     $backupDir = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "windows-config-backup\wpm"
 
     $allOk = $true
-    foreach ($entry in $selected)
+    foreach ($svc in $selected)
     {
-        $svcName  = $entry.Svc.Name
+        $svcName  = $svc.Name
         $confFile = "$confDir\$($svcName -replace '-wpm$','').conf"
         try {
             $hasConfig = Test-Path -LiteralPath $confFile -ErrorAction Stop
@@ -249,84 +241,23 @@ function _RemoveSocks
     }
 }
 
-function _RefreshSocks
-{
-    $services = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*-wpm" }
-
-    if (-not $services)
-    {
-        Write-Host "No tunnels found." -ForegroundColor Yellow
-        return
-    }
-
-    $serviceNames = $services | ForEach-Object { $_.Name }
-
-    if (_ServyBatchAction -Verb "restart" -ServiceNames $serviceNames) {
-        Write-Host "All tunnels restarted." -ForegroundColor Green
+function _ControlTunnels($Verb, [switch]$All) {
+    if ($All) {
+        $services = _GetTunnels
     } else {
-        Write-Host "Failed to restart tunnels." -ForegroundColor Red
+        $services = _SelectTunnelsInteractively "TAB to select, ENTER to $Verb tunnels"
     }
-}
+    if (!$services) { return }
 
-# ==============================================================================
-# CONTROLS & UPDATES
-# ==============================================================================
-
-function _StartSocks
-{
-    $serviceNames = $null
-    if ($Arg1 -eq "all") { $serviceNames = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*-wpm" } | ForEach-Object { $_.Name }) }
-    else {
-        $selected = _SelectTunnelsInteractively "TAB to select, ENTER to start tunnels"
-        if (-not $selected) { return }
-        $serviceNames = @($selected | ForEach-Object { $_.Svc.Name })
-    }
-
-    if (-not $serviceNames) {
-        Write-Host "No tunnels found." -ForegroundColor Yellow
-        return
-    }
-
-    if (_ServyBatchAction -Verb "start" -ServiceNames $serviceNames) {
-        Write-Host "Tunnels started." -ForegroundColor Green
+    if (_ServyBatchAction -Verb $Verb -ServiceNames $services.Name) {
+        $message = switch ($Verb) {
+            'start' { 'Tunnels started.' }
+            'stop'  { 'Tunnels stopped.' }
+            'restart' { if ($All) { 'All tunnels restarted.' } else { 'Selected tunnels restarted.' } }
+        }
+        Write-Host $message -ForegroundColor Green
     } else {
-        Write-Host "Failed to start tunnels." -ForegroundColor Red
-    }
-}
-
-function _StopSocks
-{
-    $serviceNames = $null
-    if ($Arg1 -eq "all") { $serviceNames = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*-wpm" } | ForEach-Object { $_.Name }) }
-    else {
-        $selected = _SelectTunnelsInteractively "TAB to select, ENTER to stop tunnels" 
-        if (-not $selected) { return }
-        $serviceNames = @($selected | ForEach-Object { $_.Svc.Name })
-    }
-
-    if (-not $serviceNames) {
-        Write-Host "No tunnels found." -ForegroundColor Yellow
-        return
-    }
-
-    if (_ServyBatchAction -Verb "stop" -ServiceNames $serviceNames) {
-        Write-Host "Tunnels stopped." -ForegroundColor Green
-    } else {
-        Write-Host "Failed to stop tunnels." -ForegroundColor Red
-    }
-}
-
-function _RestartSocks
-{
-    $selected = _SelectTunnelsInteractively "TAB to select, ENTER to restart tunnels"
-    if (-not $selected) { return }
-
-    $serviceNames = $selected | ForEach-Object { $_.Svc.Name }
-
-    if (_ServyBatchAction -Verb "restart" -ServiceNames $serviceNames) {
-        Write-Host "Selected tunnels restarted." -ForegroundColor Green
-    } else {
-        Write-Host "Failed to restart tunnels." -ForegroundColor Red
+        Write-Host "Failed to $Verb tunnels." -ForegroundColor Red
     }
 }
 
@@ -338,10 +269,10 @@ switch ($Action)
     "add"      { _AddSocks $Arg1 $Arg2 $Arg3 }
     "ls"       { _ListSocks }
     "rm"       { _RemoveSocks }
-    "refresh"  { _RefreshSocks }
-    "start"    { _StartSocks }
-    "stop"     { _StopSocks }
-    "restart"  { _RestartSocks }
+    "refresh"  { _ControlTunnels restart -All }
+    "start"    { _ControlTunnels start -All:($Arg1 -eq 'all') }
+    "stop"     { _ControlTunnels stop -All:($Arg1 -eq 'all') }
+    "restart"  { _ControlTunnels restart }
     default
     {
         Write-Host ">Wireproxy Manager" -ForegroundColor Blue

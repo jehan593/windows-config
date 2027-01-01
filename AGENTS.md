@@ -1,5 +1,7 @@
 # Windows configuration reviews
 
+**Check Git history first, before every change.** Read the relevant commit messages and diffs for the affected files or behavior. Check the tests and standing preferences to understand what earlier fixes protected and why approaches were removed. Only reverse a decision or retry a discarded approach if the owner asks or new evidence warrants it. Explain what changed and verify that earlier failures stay fixed.
+
 This is a personal Windows configuration. Judge changes by their practical benefit on the owner's machine and respect deliberate preferences. Setup intentionally sets UAC to Never Notify. Preserve that choice and omit recommendations to change it unless the owner asks to revisit it.
 
 Prefer small fixes that help in everyday use, especially during installs and updates. The owner rarely runs reset. Flag concrete data-loss risks, but give reset-only edge cases lower priority and avoid broad backup or rollback changes unless requested.
@@ -10,6 +12,7 @@ When the owner asks to leave something alone, record the decision here so it car
 
 In reviews using this file, briefly mention relevant standing preferences as intentional choices. Leave them out of the proposed fixes and preserve them unless the owner asks to revisit them. Report any separate, concrete failure you find.
 
+- Keep changes proportional to the task. Use existing configuration and shared helpers first. Never duplicate a workflow or add speculative fallbacks, abstractions, or recovery paths. Preserve safeguards for user data, later edits and failed installs. Review the diff and remove unnecessary code. Leave working code alone when the only benefit is fewer lines.
 - WinGet and GitGet may both track the same app. Either can update it first. Avoid ownership filters, exclusions or pins solely to prevent this overlap.
 - Check for NVIDIA driver updates only. Leave the NVCleanstall app itself alone and install drivers through NVCleanstall. A check in `cup` is sufficient if `upall` cannot use that workflow cleanly.
 - Keep Microsoft Store automatic updates and Delivery Optimization peer sharing editable. Preserve the existing setup preferences and avoid policies that lock the controls.
