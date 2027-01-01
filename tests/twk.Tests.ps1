@@ -65,6 +65,20 @@ function Invoke-TwkScheduledTasks([switch]$Reset, [switch]$Status) {
     if ($Status) { return [pscustomobject]@{ Name = '\Microsoft\Office\Office Performance Monitor'; Disabled = $script:tasksDisabled } }
     $script:tasksDisabled = !$Reset
 }
+$readTextInputStatus = (Get-Command Get-TwkTextInputStatus).ScriptBlock
+# Keep device policies in memory and use the isolated backup store above.
+$textInput = @{ AllowLinguisticDataCollection = 1; Other = 7 }
+function Invoke-TwkTextInput([switch]$Reset) { Set-TwkTextInputPolicies -Reset:$Reset }
+function Get-TwkTextInputPolicies { 'AllowLinguisticDataCollection','AllowTextInputSuggestionUpdate' }
+function Get-CimInstance { $textInput }
+function New-CimInstance { throw 'Unexpected policy creation' }
+function Set-CimInstance($InputObject, $Property) {
+    foreach ($name in $Property.Keys) { $InputObject[$name] = $Property[$name] }
+}
+function Get-TwkTextInputStatus($Details) {
+    function Get-ItemProperty { $textInput }
+    & $readTextInputStatus $Details
+}
 function powercfg.exe($option, $mode) {
     if ($option -ne '/hibernate') { throw 'Unexpected power option' }
     $script:hibernate = $mode
@@ -196,6 +210,9 @@ try {
         if ($item.Id -eq 'Hibernation' -and $hibernate -ne 'off') { throw 'Hibernation still enabled' }
         if ((Get-TwkStatus $item) -ne 'Applied') { throw "Apply failed $($item.Id)" }
         if ($item.Id -eq 'Telemetry') {
+            $textInput.AllowTextInputSuggestionUpdate = 1
+            if ((Get-TwkMenuRows @($item)) -notmatch 'Partial.*AllowTextInputSuggestionUpdate') { throw 'Missing text input mismatch' }
+            $textInput.AllowTextInputSuggestionUpdate = 0
             $tasksDisabled = $false
             $row = Get-TwkMenuRows @($item)
             if ($row -notmatch '\[Partial\].*Office Performance Monitor') { throw 'Missing task status' }
@@ -222,6 +239,14 @@ try {
             if ((Get-TwkStatus $item) -ne 'Partial') { throw 'Partial state missing' }
         }
         Invoke-ManagedTweak $item -Reset
+        if ($item.Id -eq 'Telemetry') {
+            if ($textInput.AllowLinguisticDataCollection -ne 1 -or $null -ne $textInput.AllowTextInputSuggestionUpdate -or
+                $textInput.Other -ne 7) { throw 'Text input policies not restored' }
+            Invoke-TwkTextInput
+            $textInput.AllowTextInputSuggestionUpdate = 1
+            Invoke-TwkTextInput -Reset
+            if ($textInput.AllowTextInputSuggestionUpdate -ne 1) { throw 'Later text input edit lost' }
+        }
         if ($item.Id -eq 'Telemetry' -and $services.DiagTrack.Status -ne 'Running') { throw 'DiagTrack not restarted' }
         if ($item.Id -eq 'Hibernation') {
             if ($hibernate -ne 'off') { throw 'Missing hibernation value enabled hibernation on reset' }

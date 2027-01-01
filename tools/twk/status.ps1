@@ -66,6 +66,7 @@ function Get-TwkStatus($Item, $FirewallRules, $Details) {
                 }
                 $telemetry = $Item.Id -eq 'Telemetry'
                 if ($telemetry) {
+                    Get-TwkTextInputStatus $Details
                     foreach ($task in (Invoke-TwkScheduledTasks -Status)) {
                         if (!$task.Disabled -and $null -ne $Details) { $Details.Add("Enabled task: $($task.Name)") }
                         $task.Disabled

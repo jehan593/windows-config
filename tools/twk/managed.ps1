@@ -1,5 +1,6 @@
 . "$PSScriptRoot\..\..\helpers\registry-value.ps1"
 . "$PSScriptRoot\pause-updates.ps1"
+. "$PSScriptRoot\text-input.ps1"
 
 function Get-ManagedTweaks {
     Get-Content "$PSScriptRoot\managed.json" -Raw | ConvertFrom-Json |
@@ -104,6 +105,15 @@ function Invoke-TwkScheduledTasks([switch]$Reset, [switch]$Status) {
     & "$PSScriptRoot\..\..\helpers\scheduled-tasks.ps1" -Reset:$Reset -Status:$Status
 }
 
+function Invoke-TwkTextInput([switch]$Reset) {
+    if (!(Get-TwkTextInputPolicies)) { return }
+    $shell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $options = @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',"$PSScriptRoot\text-input.ps1")
+    if ($Reset) { $options += '-RestoreTextInput' }
+    gsudo.exe --loglevel Error --direct --system $shell @options
+    if ($LASTEXITCODE) { throw "Failed to configure text input policies (exit $LASTEXITCODE)" }
+}
+
 function Invoke-ManagedTweak($Item, [switch]$Reset) {
     $ErrorActionPreference = 'Stop'
     switch ($Item.Id) {
@@ -112,7 +122,10 @@ function Invoke-ManagedTweak($Item, [switch]$Reset) {
         default {
             foreach ($service in $Item.Services) { Set-TwkService $service -Reset:$Reset }
             Set-TwkRegistry $Item.Keys -Reset:$Reset
-            if ($Item.Id -eq 'Telemetry') { Invoke-TwkScheduledTasks -Reset:$Reset }
+            if ($Item.Id -eq 'Telemetry') {
+                Invoke-TwkScheduledTasks -Reset:$Reset
+                Invoke-TwkTextInput -Reset:$Reset
+            }
         }
     }
 }

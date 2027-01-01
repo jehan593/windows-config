@@ -5,9 +5,10 @@
     "preview": [
       "Stop and disable DiagTrack. Disable Windows Error Reporting at startup.",
       "Limit diagnostic data to Required, turn off typing data collection and suppress feedback prompts.",
+      "On supported editions, block inking and typing samples for language improvement. On Windows 11, keep the built-in emoji and clipboard panel instead of downloading newer versions.",
       "Disable up to 9 scheduled tasks for usage reporting, feedback, Maps and Office performance."
     ],
-    "resetPreview": "Restore saved diagnostic preferences and service settings. Re-enable only tasks disabled by windows-config.",
+    "resetPreview": "Restore saved diagnostic preferences, text input policies and service settings. Re-enable only tasks disabled by windows-config.",
     "services": [
       { "name": "DiagTrack", "start": "Disabled" },
       { "name": "WerSvc", "start": "Disabled" }
