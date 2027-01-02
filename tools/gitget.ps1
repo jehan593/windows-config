@@ -1243,12 +1243,10 @@ function _InstallDownloadedAsset($Path, [string]$ExeArguments) {
                         Remove-Item -LiteralPath $files -Force -ErrorAction SilentlyContinue
                     }
                     if (& $kept) {
-                        Write-Host "Installed: $leaf (the package copy could not be deleted yet - a later update reuses or replaces it)" -ForegroundColor Green
+                        Write-Host "Could not delete $leaf yet - a later update reuses or replaces it" -ForegroundColor Yellow
                     }
-                    else {
-                        Write-Host "Installed: $leaf" -ForegroundColor Green
-                    }
-                    return $true
+                    if ($proc.ExitCode -ne 0) { return 'restart' }
+                    return 'completed'
                 }
                 else {
                     Write-Host "msiexec failed (code $($proc.ExitCode)); kept at $Path - msiexec log: $log" -ForegroundColor Yellow
@@ -1270,8 +1268,7 @@ function _InstallDownloadedAsset($Path, [string]$ExeArguments) {
                 $proc.WaitForExit()
                 if ($proc.ExitCode -eq 0) {
                     Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-                    Write-Host "Installed: $leaf" -ForegroundColor Green
-                    return $true
+                    return 'completed'
                 }
                 else {
                     Write-Host "Installer failed (code $($proc.ExitCode)); kept at $Path" -ForegroundColor Yellow
@@ -1286,8 +1283,7 @@ function _InstallDownloadedAsset($Path, [string]$ExeArguments) {
             try {
                 Add-AppxPackage -Path $Path -ErrorAction Stop
                 Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-                Write-Host "Installed: $leaf" -ForegroundColor Green
-                return $true
+                return 'completed'
             }
             catch {
                 Write-Host "Add-AppxPackage failed ($($_.Exception.Message)); kept at $Path" -ForegroundColor Red
@@ -1671,9 +1667,9 @@ function _SetInstallState($App, $Version, $AssetName, $ExePath, $ShimPath = $nul
     $App | Add-Member -NotePropertyName installed -NotePropertyValue $state -Force
 }
 
-function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
+function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl, [switch]$Update) {
     # Downloads the asset and installs it the way the app's kind requires.
-    # Returns $true only when the payload is in place.
+    # An unverified update returns $null so it neither advances the record nor fails the run.
     $type = $App.install_type
 
     # Drop the previous download so a rename does not leave two copies behind.
@@ -1692,8 +1688,33 @@ function _InstallAppPayload($AppName, $App, $Asset, $LatestVersion, $ProxyUrl) {
     if ($type -eq 'installer') {
         $learnName = -not ($App.display_name -or $App.display_name_pattern)
         $before = if ($learnName) { _GetUninstallEntries } else { @() }
-        if (-not (_InstallDownloadedAsset $path $App.exe_arguments)) { return $false }
+        $outcome = _InstallDownloadedAsset $path $App.exe_arguments
+        if (!$outcome) { return $false }
         if ($learnName) { _LearnDisplayName $App $before (_GetUninstallEntries) }
+        if ($outcome -eq 'restart') {
+            Write-Host "$AppName requires a restart. Check the version afterwards." -ForegroundColor Yellow
+            if ($Update) { return $null }
+        }
+        elseif ($Update) {
+            # Read live state without the scan's pre-install registry snapshot.
+            try {
+                $state = _GetInstalledState $AppName $App
+                if (!$state.installed) { throw 'No installed version detected.' }
+                $actual = _ExtractConfiguredVersion $state.version $App.installed_version_regex
+                $comparison = _CompareVersions $actual $LatestVersion
+                if ($null -eq $comparison) { throw "Cannot compare '$actual' with '$LatestVersion'." }
+            }
+            catch {
+                Write-Host "$AppName update unverified: $($_.Exception.Message)" -ForegroundColor Yellow
+                return $null
+            }
+            if ($comparison -lt 0) {
+                Write-Host "$AppName still reports $actual after running the $LatestVersion installer" -ForegroundColor Yellow
+                return $false
+            }
+            if ($comparison -gt 0) { $LatestVersion = $actual }
+        }
+        if ($outcome -ne 'restart') { Write-Host "Installed: $($Asset.name)" -ForegroundColor Green }
     }
     else {
         # Archives are unpacked into a per-app staging dir and the program
@@ -2579,11 +2600,9 @@ function _Update {
             continue
         }
 
-        if (-not (_InstallAppPayload $appName $app $asset $latestVersion $proxyUrl)) {
-            $script:updateFailed = $true
-            continue
-        }
-        _SaveConfig $config
+        $installed = _InstallAppPayload $appName $app $asset $latestVersion $proxyUrl -Update
+        if ($installed) { _SaveConfig $config }
+        elseif ($false -eq $installed) { $script:updateFailed = $true }
     }
 }
 

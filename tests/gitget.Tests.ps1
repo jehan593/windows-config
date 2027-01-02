@@ -428,13 +428,39 @@ _Update
 Assert ($script:app.current_version -eq '1.0' -and $script:saves -eq 0) 'Failed install advanced saved version'
 Assert $script:updateFailed 'Failed installation did not reach the update summary'
 $script:exitCode = 0
+$report = _Update 6>&1 | Out-String
+Assert ($script:updateFailed -and $report -match 'still reports 1.0' -and $report -notmatch 'Installed:') 'No-op installer reported success'
+Assert ($script:app.current_version -eq '1.0' -and $script:app.current_asset -eq 'old.exe' -and !$script:saves) 'No-op installer advanced saved state'
+& {
+    function _GetInstalledVersion($name, $app, $scan) {
+        if ($scan) { return @{ version='1.0'; source='registry' } }
+        @{ version='1.0'; source='recorded (unverified)' }
+    }
+    $report = _Update 6>&1 | Out-String
+    Assert (!$script:updateFailed -and $report -match 'unverified' -and $script:app.current_version -eq '1.0') 'Recorded version was treated as live'
+    function _SaveAsset { 'fake.msi' }
+    foreach ($script:exitCode in 1641,3010) {
+        $report = _Update 6>&1 | Out-String
+        Assert (!$script:updateFailed -and $report -match 'restart' -and $script:app.current_version -eq '1.0') 'Restart advanced the version or failed the update'
+    }
+}
+$script:exitCode = 0
+Assert (!$script:saves) 'Unverified update wrote to the config'
+function _GetInstalledVersion($name, $app, $scan) {
+    if ($scan) { return $beforeInstall }
+    @{version=$observedVersion;source='registry'}
+}
+$beforeInstall = @{version='1.0';source='registry'}
+$observedVersion = '2.0'
 _Update
 Assert ($script:app.current_version -eq 'v2.0' -and $script:saves -eq 1) 'Successful install did not save version'
 Assert (!$script:updateFailed) 'Previous installation failure leaked into the next run'
 $script:app.pattern_explicit = $true
 $script:app.pattern = '*explicit*.msi'
 $script:app.current_version = '1.0'
+$observedVersion = '3.0'
 _Update
+Assert ($script:app.current_version -eq '3.0') 'A newer installed version was replaced by the release tag'
 Assert ($script:app.pattern -eq '*explicit*.msi') 'Explicit installer pattern was overwritten'
 $script:app.pattern = '*new.exe'
 
@@ -442,7 +468,8 @@ $script:app.pattern = '*new.exe'
 $script:app.current_version = 'v2.0'
 $script:app.current_asset = 'new.exe'
 $script:saves = 0
-function _GetInstalledVersion { @{ version = $null; source = 'missing' } }
+$beforeInstall = @{ version = $null; source = 'missing' }
+$observedVersion = '2.0'
 _Update
 Assert ($script:saves -eq 1) 'A missing payload was not reinstalled'
 function _GetInstalledVersion { @{version='1.0';source='registry'} }

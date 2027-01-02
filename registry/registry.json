@@ -238,6 +238,18 @@
       ]
     },
     {
+      "path": "Software\\Classes\\CLSID\\{59031A47-3F72-44A7-89C5-5595FE6B30EE}",
+      "values": [
+        { "name": "System.IsPinnedToNameSpaceTree", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "path": "Software\\Classes\\CLSID\\{645FF040-5081-101B-9F08-00AA002F954E}",
+      "values": [
+        { "name": "System.IsPinnedToNameSpaceTree", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
       "path": "Control Panel\\Desktop",
       "values": [
         { "name": "SlideshowInterval", "type": "DWord", "value": 600000 },

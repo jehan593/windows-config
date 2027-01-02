@@ -759,6 +759,12 @@ function _CheckRepoUpdates($Repos) {
             $result.Message = "$label not found"
             return $result
         }
+        $conflicts = git -C $repo.Path ls-files --unmerged 2>$null
+        if ($LASTEXITCODE -or $conflicts) {
+            $result.Color = 'Red'
+            $result.Message = if ($LASTEXITCODE) { "$label index check failed" } else { "$label has unresolved conflicts" }
+            return $result
+        }
         git -C $repo.Path fetch --quiet 2>$null
         if ($LASTEXITCODE) {
             $result.Color = 'Red'
@@ -1134,9 +1140,8 @@ function upfont
 # background job returns it so the caller can print with full colors.
 function _UpcCompute
 {
-    _RequireApplication git
-    $output = git -C $ConfigPath pull --rebase --autostash 2>&1
-    return @{ Ok = ($LASTEXITCODE -eq 0); Output = @($output | ForEach-Object { "$_" }) }
+    $result = _UrepCompute @([pscustomobject]@{ Path = $ConfigPath; Name = 'windows-config' })
+    return @{ Ok = $result.Kind -in 'current','updated'; Output = $result.Output }
 }
 
 function upc
@@ -1154,10 +1159,10 @@ function upc
 # Runs the parallel pulls silently and returns the per-repo results in
 # repo-list order - uprep prints them standalone, and upall's background
 # job returns them so the caller can print with full colors.
-function _UrepCompute
+function _UrepCompute($Repos = @(Get-RepoList))
 {
     _RequireApplication git
-    Get-RepoList | ForEach-Object -Parallel {
+    $Repos | ForEach-Object -Parallel {
         $repo = $_
         $result = [pscustomobject]@{
             Index = $repo.Index; Name = $repo.Name; Display = $repo.DisplayPath
@@ -1166,8 +1171,15 @@ function _UrepCompute
         # Git would otherwise walk up and pull an enclosing repository.
         if (Test-Path -LiteralPath (Join-Path $repo.Path '.git')) {
             $result.Output = @(git -C $repo.Path pull --rebase --autostash 2>&1)
-            $result.Kind = if ($LASTEXITCODE) { 'failed' }
-                           elseif ($result.Output -match 'Already up to date') { 'current' }
+            $result.Kind = 'failed'
+            if ($LASTEXITCODE) { return $result }
+            # Git can exit successfully even when reapplying the autostash conflicts.
+            $conflicts = git -C $repo.Path ls-files --unmerged 2>$null
+            if ($LASTEXITCODE -or $conflicts) {
+                $result.Output += if ($LASTEXITCODE) { 'Index check failed' } else { 'Unresolved conflicts. Run git status.' }
+                return $result
+            }
+            $result.Kind = if ($result.Output -match 'Already up to date') { 'current' }
                            else { 'updated' }
         }
         $result

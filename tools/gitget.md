@@ -158,6 +158,11 @@ check and instructions to configure extraction. Apps ahead of the tracked
 release are not downgraded. When only a recorded version is available, the
 summary states that the installed version could not be verified.
 
+`gitget update` checks the installed version again after an installer finishes.
+If the app still reports an older version, the update fails. If the installer
+requires a restart or the version cannot be verified, GitGet warns and leaves
+the saved version unchanged. Run `gitget check` after the restart.
+
 ## How the file is picked again on an update
 
 The file of a tracked app is found by a pattern gitget derives from the file

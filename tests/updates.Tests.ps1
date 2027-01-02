@@ -19,6 +19,40 @@ function AssertThrows($action, $message) {
     throw $message
 }
 
+# Only pull from a temporary local repository. Reapplying local edits can
+# leave unmerged files even when git pull itself exits successfully.
+& {
+    $root = [IO.Directory]::CreateTempSubdirectory('updates-git-').FullName
+    $ConfigPath = Join-Path $root 'config'
+    $repo = [pscustomobject]@{ Name='example'; Path=(Join-Path $root 'example'); Index=0 }
+    function Get-RepoList { $repo }
+    try {
+        $source = Join-Path $root 'source'
+        git init -q $source
+        function Commit-Change($text) {
+            Set-Content (Join-Path $source 'file') $text
+            git -C $source add file
+            git -C $source -c user.name=Test -c user.email=test@example.org -c commit.gpgSign=false commit -qm $text
+            if ($LASTEXITCODE) { throw 'Failed to create test commit' }
+        }
+        Commit-Change base
+        foreach ($path in $ConfigPath,$repo.Path) {
+            git clone -q --no-local $source $path
+            if ($LASTEXITCODE) { throw 'Failed to clone test repository' }
+            Set-Content (Join-Path $path 'file') local
+        }
+        Assert ((_UpcCompute).Ok -and (_UrepCompute).Kind -eq 'current') 'Ordinary local edits blocked a clean pull'
+        Commit-Change upstream
+        AssertThrows { upc } 'Config autostash conflict reported success'
+        AssertThrows { uprep } 'Repo autostash conflict reported success'
+        $status = _CheckRepoUpdates $repo
+        Assert ($status.Color -eq 'Red' -and $status.Message -match 'unresolved conflicts') 'Conflict reported as up to date'
+        Assert (git -C $ConfigPath ls-files --unmerged) 'Config conflict was lost'
+        function Get-RepoList {}
+        Assert (@(_UrepCompute).Count -eq 0) 'Empty repository list produced a pull result'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force }
+}
+
 # Load just the functions. Never start the real update orchestrator or UI.
 foreach ($file in 'windows-update','nvidia-update','system-updates') {
     $ast = [Management.Automation.Language.Parser]::ParseFile(

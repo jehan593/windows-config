@@ -28,7 +28,7 @@ My personal Windows configuration with setup and selective reset.
     - Select **Repair Codex CLI command (WinGet)** to repair a missing or broken Codex CLI symlink after a WinGet update.
   - `timer` — full-screen countdown timer
 - **Dotfiles** — Starship, Neovim, mpv.net, Windows Terminal, PowerShell profile
-- **Setup preferences** — `registry/registry.json` is applied by setup and reverted by reset. Setup turns off **Apps → Advanced app settings → Share across devices** for your account. Nearby sharing stays unchanged. Reset restores the previous sharing preferences.
+- **Setup preferences** — Setup applies `registry/registry.json` and pins your user folder and Recycle Bin in File Explorer’s navigation pane. It hides the desktop Recycle Bin and turns off **Apps → Advanced app settings → Share across devices** for your account. Nearby sharing stays unchanged. Reset restores saved preferences and keeps later edits.
 - **Optional tweaks** — entries in `tools/twk/managed.json` are independent of setup and reset. Use `twk -r` before removing the tools if you want to undo them. Managed registry values and service startup modes are saved before the first change. Reset keeps later edits and skips settings without a saved original.
   - Applying a tweak again keeps the first saved value. Reset only restarts DiagTrack if the tweak stopped it.
 - Some optional tweaks are based on [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). They preserve saved folder views and installed apps. The Offline Files, sharing, maps and storage tweak disables Internet Connection Sharing, which can break mobile hotspot. Service startup changes take full effect after a restart.
